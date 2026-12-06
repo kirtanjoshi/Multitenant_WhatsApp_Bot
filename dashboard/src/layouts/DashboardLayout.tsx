@@ -8,7 +8,11 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { IconPlugConnected, IconUsers } from '@tabler/icons-react';
+import {
+  IconPlugConnected,
+  IconTerminal2,
+  IconUsers,
+} from '@tabler/icons-react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { APIGetHealth } from '../api/health.api';
 import { useApiQuery } from '../hooks/use-api-query';
@@ -77,6 +81,12 @@ export function DashboardLayout() {
             leftSection={<IconUsers size={16} />}
             active={location.pathname === '/users'}
             onClick={() => navigate('/users')}
+          />
+          <NavLink
+            label="Coding Bridge"
+            leftSection={<IconTerminal2 size={16} />}
+            active={location.pathname === '/bridge'}
+            onClick={() => navigate('/bridge')}
           />
         </Stack>
       </AppShell.Navbar>

@@ -12,6 +12,7 @@ import { AuthMiddleware } from './core/middleware/auth.middleware';
 import { IntegrationContextMiddleware } from './core/middleware/integration-context.middleware';
 import { UserContextMiddleware } from './core/middleware/user-context.middleware';
 import { AutomationModule } from './feature-modules/automation/automation.module';
+import { CodingBridgeModule } from './feature-modules/coding-bridge/coding-bridge.module';
 import { ControlPlaneModule } from './feature-modules/control-plane/control-plane.module';
 import { IdentityModule } from './feature-modules/identity/identity.module';
 import { IdentityService } from './feature-modules/identity/identity.service';
@@ -56,6 +57,7 @@ import { ZenithModule } from './integrations/zenith/zenith.module';
     }),
     ControlPlaneModule,
     ProductivityModule,
+    CodingBridgeModule,
   ],
   providers: [
     { provide: INTEGRATION_OWNERSHIP, useExisting: IntegrationService },
