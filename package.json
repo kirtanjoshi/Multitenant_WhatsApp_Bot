@@ -1,0 +1,21 @@
+{
+  "name": "whatsapp-bot-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace=@whatsapp-bot/backend",
+    "dev:dashboard": "npm run dev --workspace=@whatsapp-bot/dashboard",
+    "start:worker": "npm run start --workspace=@whatsapp-bot/worker",
+    "build": "npm run build --workspaces --if-present",
+    "build:backend": "npm run build --workspace=@whatsapp-bot/backend",
+    "build:dashboard": "npm run build --workspace=@whatsapp-bot/dashboard",
+    "test": "npm run test --workspaces --if-present",
+    "test:backend": "npm run test --workspace=@whatsapp-bot/backend",
+    "lint:backend": "npm run lint --workspace=@whatsapp-bot/backend",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  }
+}

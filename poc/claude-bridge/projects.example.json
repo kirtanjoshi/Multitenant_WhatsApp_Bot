@@ -1,6 +1,0 @@
-{
-  "whatsapp-bot": {
-    "path": "E:\\Coding\\NextInTech\\Whatsapp Bot",
-    "allowedTools": ["Read", "Glob", "Grep"]
-  }
-}
