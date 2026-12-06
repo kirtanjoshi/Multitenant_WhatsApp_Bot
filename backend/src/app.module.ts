@@ -1,11 +1,19 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { QueueModule } from './common/queue/queue.module';
 import { AppConfig } from './config/app.config';
+import { ContextModule } from './core/context/context.module';
 import { GlobalAuthGuard } from './core/http/guards/global-auth.guard';
 import { ResponseTransformInterceptor } from './core/http/interceptors/response-transform.interceptor';
+import { AuthMiddleware } from './core/middleware/auth.middleware';
+import { IntegrationContextMiddleware } from './core/middleware/integration-context.middleware';
+import { UserContextMiddleware } from './core/middleware/user-context.middleware';
+import { AutomationModule } from './feature-modules/automation/automation.module';
+import { IdentityModule } from './feature-modules/identity/identity.module';
+import { IdentityService } from './feature-modules/identity/identity.service';
+import { MessagingModule } from './feature-modules/messaging/messaging.module';
 import { HealthModule } from './health/health.module';
 import { ZenithModule } from './integrations/zenith/zenith.module';
 
@@ -27,13 +35,31 @@ import { ZenithModule } from './integrations/zenith/zenith.module';
       secret: AppConfig.jwt.secret,
       signOptions: { expiresIn: AppConfig.jwt.expiresIn as never },
     }),
+    ContextModule,
     QueueModule.register(),
     HealthModule,
     ZenithModule,
+    IdentityModule,
+    AutomationModule,
+    MessagingModule.register({
+      imports: [IdentityModule],
+      senderResolver: IdentityService,
+    }),
   ],
   providers: [
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
     { provide: APP_INTERCEPTOR, useClass: ResponseTransformInterceptor },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    // order matters: JWT -> user context -> integration (needs the user)
+    consumer
+      .apply(
+        AuthMiddleware,
+        UserContextMiddleware,
+        IntegrationContextMiddleware,
+      )
+      .forRoutes('*');
+  }
+}
