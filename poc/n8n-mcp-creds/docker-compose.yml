@@ -1,0 +1,17 @@
+# n8n 3.4.4 (digest of the locally pulled n8nio/n8n image), SQLite, no queue mode, loopback only.
+name: n8n-mcp-creds
+services:
+  n8n:
+    image: n8nio/n8n@sha256:239af82b5092901ccf086942e1312a535faf6e329053ba653dad310eba119d19
+    ports: ["127.0.0.1:5681:5678"]
+    env_file: .env
+    environment:
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      GENERIC_TIMEZONE: UTC
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["n8n_data:/home/node/.n8n"]
+volumes:
+  n8n_data:

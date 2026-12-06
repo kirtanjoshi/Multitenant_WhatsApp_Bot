@@ -1,0 +1,5 @@
+.env
+node_modules/
+n8n-data/
+.tmp/
+.tmp/

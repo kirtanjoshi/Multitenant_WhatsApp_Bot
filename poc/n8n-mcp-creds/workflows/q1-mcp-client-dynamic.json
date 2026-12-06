@@ -1,0 +1,168 @@
+{
+  "name": "q1-mcp-client-dynamic",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "8fbbf05c-90a7-4ee4-b979-93c5a6ced606",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "q1-mcp-client",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "dc48a456-efe5-4074-87ff-5816d8cac2f9"
+    },
+    {
+      "name": "Lease",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5703/internal/credentials/lease",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contextToken: $('Webhook').item.json.body.contextToken, integrationId: $('Webhook').item.json.body.integrationId }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "70e56ea9-f798-4a36-9a10-78c53b0123a7"
+    },
+    {
+      "name": "MCP Client",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "BwIE881zugfAVYkF",
+          "name": "per-exec-header"
+        }
+      },
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "={{ $json.body.mcpUrl }}",
+        "authentication": "headerAuth",
+        "tool": {
+          "__rl": true,
+          "mode": "id",
+          "value": "list_projects"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ JSON.stringify($('Webhook').item.json.body.args || {}) }}",
+        "options": {}
+      },
+      "id": "f03932f5-672f-469f-9309-f00fd721da33"
+    },
+    {
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ 200 }}"
+        }
+      },
+      "id": "40582bfc-c257-41b7-8971-d2ed743e09fe"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Lease",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lease": {
+      "main": [
+        [
+          {
+            "node": "MCP Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "parentFolder": null,
+  "sharedWithProjects": [],
+  "usedCredentials": [],
+  "scopes": [
+    "execution:delete",
+    "execution:list",
+    "execution:read",
+    "execution:reveal",
+    "workflow:create",
+    "workflow:delete",
+    "workflow:disableRedaction",
+    "workflow:enableRedaction",
+    "workflow:execute",
+    "workflow:execute-chat",
+    "workflow:export",
+    "workflow:import",
+    "workflow:list",
+    "workflow:move",
+    "workflow:publish",
+    "workflow:read",
+    "workflow:share",
+    "workflow:unpublish",
+    "workflow:unshare",
+    "workflow:update"
+  ],
+  "checksum": "f01c4dfd5fb875781b888899548b72e9f16213c1909b99cec85dc502cdb8e4cd"
+}
