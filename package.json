@@ -2,20 +2,27 @@
   "name": "whatsapp-bot-monorepo",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "npm@11.11.0",
   "workspaces": [
     "apps/*"
   ],
   "scripts": {
-    "dev:backend": "npm run dev --workspace=@whatsapp-bot/backend",
-    "dev:dashboard": "npm run dev --workspace=@whatsapp-bot/dashboard",
+    "start": "turbo run start --filter=@whatsapp-bot/backend --filter=@whatsapp-bot/dashboard",
+    "dev": "turbo run dev --filter=@whatsapp-bot/backend --filter=@whatsapp-bot/dashboard",
+    "dev:backend": "turbo run dev --filter=@whatsapp-bot/backend",
+    "dev:dashboard": "turbo run dev --filter=@whatsapp-bot/dashboard",
     "start:worker": "npm run start --workspace=@whatsapp-bot/worker",
-    "build": "npm run build --workspaces --if-present",
-    "build:backend": "npm run build --workspace=@whatsapp-bot/backend",
-    "build:dashboard": "npm run build --workspace=@whatsapp-bot/dashboard",
-    "test": "npm run test --workspaces --if-present",
-    "test:backend": "npm run test --workspace=@whatsapp-bot/backend",
-    "lint:backend": "npm run lint --workspace=@whatsapp-bot/backend",
+    "build": "turbo run build",
+    "build:backend": "turbo run build --filter=@whatsapp-bot/backend",
+    "build:dashboard": "turbo run build --filter=@whatsapp-bot/dashboard",
+    "test": "turbo run test",
+    "test:backend": "turbo run test --filter=@whatsapp-bot/backend",
+    "lint": "turbo run lint",
+    "lint:backend": "turbo run lint --filter=@whatsapp-bot/backend",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14"
   }
 }

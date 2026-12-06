@@ -1,4 +1,5 @@
 .claude/
+.turbo/
 *.docx
 node_modules/
 dist/
