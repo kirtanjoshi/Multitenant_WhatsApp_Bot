@@ -1,0 +1,472 @@
+{
+  "id": "ingressPoc0001",
+  "name": "WA ingress (generic MCP + Zenith + memory)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "5f1c2f0e-8a0e-4c35-9d6a-0a0a0a0a0a01",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha",
+        "responseMode": "onReceived",
+        "options": { "rawBody": true }
+      }
+    },
+    {
+      "id": "n1b",
+      "name": "Raw body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [160, 0],
+      "parameters": {
+        "jsCode": "const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nreturn [{ json: { rawBodyBase64: buf.toString('base64'), headers: $json.headers } }];"
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Gate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [320, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/gate' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ rawBodyBase64: $json.rawBodyBase64, headers: $json.headers }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n2b",
+      "name": "Unwrap Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0],
+      "parameters": {
+        "jsCode": "return [{ json: $json.data || $json }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [640, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.allow }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Command?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [820, -40],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "help",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r1", "leftValue": "={{ ($json.text || '').trim().toLowerCase() }}", "rightValue": "help", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            },
+            {
+              "outputKey": "ping",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r2", "leftValue": "={{ ($json.text || '').trim().toLowerCase() }}", "rightValue": "ping", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            },
+            {
+              "outputKey": "reset",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r3", "leftValue": "={{ ($json.text || '').trim().toLowerCase() }}", "rightValue": "reset", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra", "renameFallbackOutput": "free text" }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Help text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1040, -240],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a1", "name": "replyText", "type": "string", "value": "Commands: help, ping, reset. Ask anything else naturally — I remember recent turns and can use your connected MCP tools." }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Pong",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1040, -120],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a2", "name": "replyText", "type": "string", "value": "pong" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n6r",
+      "name": "Reset Context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1040, 0],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/context?conversationId=' + encodeURIComponent($('Unwrap Gate').first().json.chatId) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Unwrap Gate').first().json.contextToken }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n6r2",
+      "name": "Reset Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1220, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a-reset", "name": "replyText", "type": "string", "value": "Conversation memory cleared." }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n7a",
+      "name": "MCP Catalog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1040, 160],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/mcp/catalog' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Unwrap Gate').first().json.contextToken }}" }
+          ]
+        },
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "n7a2",
+      "name": "Load Context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 160],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/context?conversationId=' + encodeURIComponent($('Unwrap Gate').first().json.chatId) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Unwrap Gate').first().json.contextToken }}" }
+          ]
+        },
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "n7b",
+      "name": "Build Interpret Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 160],
+      "parameters": {
+        "jsCode": "const catRaw = $('MCP Catalog').first().json;\nconst servers = Array.isArray(catRaw.data || catRaw) ? (catRaw.data || catRaw) : [];\nconst ctxRaw = $json.data || $json;\nconst recentTurns = Array.isArray(ctxRaw.recentTurns) ? ctxRaw.recentTurns.slice(-8) : [];\nconst userText = $('Unwrap Gate').first().json.text;\nconst compactCatalog = servers.map(s => ({\n  integrationId: s.integrationId,\n  serverName: s.serverName,\n  tools: (s.tools || []).map(t => ({\n    namespacedId: t.namespacedId,\n    name: t.rawName,\n    risk: t.riskTier,\n    desc: (t.description || '').slice(0, 100),\n    required: t.inputSchema?.required || [],\n    params: Object.fromEntries(Object.entries(t.inputSchema?.properties || {}).map(([k, v]) => [k, v?.enum ? v.enum : (v?.type || 'any')]))\n  }))\n}));\nconst historyText = recentTurns.length > 0\n  ? recentTurns.map(t => `${t.role}: ${t.text}`).join('\\n')\n  : '(none)';\nconst prompt = [\n  'You are an intent router for a WhatsApp AI assistant.',\n  'Recent conversation history (use this to resolve follow-ups like \"what about Affaira?\" or \"filter the high priority ones\"):',\n  historyText,\n  'Connected MCP servers and ONLY their allowed tools (JSON):',\n  JSON.stringify(compactCatalog),\n  'RULES:',\n  '1. Return STRICT JSON ONLY (no markdown fences, no extra text).',\n  '2. Use recent conversation history to carry over the user\\'s intent and project on follow-up questions.',\n  '3. If the user asks to perform an action whose tool is NOT in the allowed tools list above, return {\"mode\":\"reply\",\"text\":\"<clear explanation that this action/tool is not enabled in their allowed tools>\"}.',\n  '4. If a listed allowed tool can answer the user, return {\"mode\":\"tool_call\",\"integrationId\":\"<id>\",\"namespacedTool\":\"<namespacedId>\",\"args\":{...}} using exact parameter names and EXACT enum values (case-sensitive) from params.',\n  '5. If a required parameter is missing, return {\"mode\":\"clarify\",\"question\":\"<short question>\"}.',\n  '6. For greetings, general chat, or checking which MCP servers are connected, return {\"mode\":\"reply\",\"text\":\"<brief accurate answer>\"}. Never invent private project names or data.'\n].join('\\n');\nreturn [{ json: { userText, prompt } }];"
+      }
+    },
+    {
+      "id": "n7c",
+      "name": "Zenith Interpret",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 160],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ZENITH_URL + '/transform-text/' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.userText, prompt: $json.prompt }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "n7d",
+      "name": "Parse Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1720, 160],
+      "parameters": {
+        "jsCode": "let plan;\nif ($json.mode) {\n  plan = {\n    mode: $json.mode,\n    text: $json.text,\n    question: $json.question,\n    integrationId: $json.integrationId,\n    namespacedTool: $json.namespacedTool,\n    args: ($json.args && typeof $json.args === 'object' && !Array.isArray($json.args)) ? $json.args : {}\n  };\n} else {\n  const raw = String($json.transformed_text || '').trim();\n  const cleaned = raw.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  try {\n    const start = cleaned.indexOf('{');\n    const end = cleaned.lastIndexOf('}');\n    plan = JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned);\n  } catch {\n    plan = { mode: 'reply', text: raw || 'Sorry, I could not understand that.' };\n  }\n}\nreturn [{ json: plan }];"
+      }
+    },
+    {
+      "id": "n7e",
+      "name": "Tool Call?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1880, 160],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-tool",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "tool_call",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n7f",
+      "name": "MCP Call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2060, 260],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/mcp/call' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Unwrap Gate').first().json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ integrationId: $json.integrationId, namespacedTool: $json.namespacedTool, args: $json.args || {} }) }}",
+        "options": { "timeout": 25000 }
+      }
+    },
+    {
+      "id": "n7g",
+      "name": "Build Summary Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 260],
+      "parameters": {
+        "jsCode": "const userText = $('Unwrap Gate').first().json.text;\nif ($json.error) {\n  const msg = $json.error.message || JSON.stringify($json.error);\n  return [{ json: { directError: 'Action blocked or failed: ' + msg } }];\n}\nconst d = $json.data || $json;\nlet toolOutput;\nif (d && Array.isArray(d.content)) {\n  toolOutput = d.content.map(c => c.text || '').filter(Boolean).join('\\n');\n} else {\n  toolOutput = JSON.stringify(d);\n}\nreturn [{ json: {\n  toolOutput: String(toolOutput || '').slice(0, 8000),\n  prompt: 'User asked: \"' + userText + '\". Summarize the tool output below into a clean, concise, well-formatted WhatsApp reply that directly answers the user. Use bullet points or numbered lists where helpful. Reply with the answer only.'\n} }];"
+      }
+    },
+    {
+      "id": "n7h",
+      "name": "Zenith Summarize",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2400, 260],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ZENITH_URL + '/transform-text/' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.directError || $json.toolOutput, prompt: $json.directError ? 'Return this message clearly and briefly to the user.' : $json.prompt }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2600, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a3", "name": "replyText", "type": "string", "value": "={{ $('Unwrap Gate').first().json.directReply || $json.replyText || $json.text || $json.question || $json.transformed_text }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Seen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2780, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL + '/api/sendSeen' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Api-Key", "value": "={{ $env.WAHA_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $('Unwrap Gate').first().json.session, chatId: $('Unwrap Gate').first().json.chatId }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Send text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2960, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL + '/api/sendText' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Api-Key", "value": "={{ $env.WAHA_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $('Unwrap Gate').first().json.session, chatId: $('Unwrap Gate').first().json.chatId, text: $('Reply').first().json.replyText, reply_to: $('Unwrap Gate').first().json.messageId }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Save Context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3140, 0],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/context' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Unwrap Gate').first().json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ conversationId: $('Unwrap Gate').first().json.chatId, turns: [{ role: 'user', text: $('Unwrap Gate').first().json.text }, { role: 'assistant', text: $('Reply').first().json.replyText }] }) }}",
+        "options": { "timeout": 10000 }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Raw body", "type": "main", "index": 0 }]] },
+    "Raw body": { "main": [[{ "node": "Gate", "type": "main", "index": 0 }]] },
+    "Gate": { "main": [[{ "node": "Unwrap Gate", "type": "main", "index": 0 }]] },
+    "Unwrap Gate": { "main": [[{ "node": "Allowed?", "type": "main", "index": 0 }]] },
+    "Allowed?": { "main": [[{ "node": "Command?", "type": "main", "index": 0 }], []] },
+    "Command?": {
+      "main": [
+        [{ "node": "Help text", "type": "main", "index": 0 }],
+        [{ "node": "Pong", "type": "main", "index": 0 }],
+        [{ "node": "Reset Context", "type": "main", "index": 0 }],
+        [{ "node": "MCP Catalog", "type": "main", "index": 0 }]
+      ]
+    },
+    "Help text": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Pong": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Reset Context": { "main": [[{ "node": "Reset Reply", "type": "main", "index": 0 }]] },
+    "Reset Reply": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "MCP Catalog": { "main": [[{ "node": "Load Context", "type": "main", "index": 0 }]] },
+    "Load Context": { "main": [[{ "node": "Build Interpret Prompt", "type": "main", "index": 0 }]] },
+    "Build Interpret Prompt": { "main": [[{ "node": "Zenith Interpret", "type": "main", "index": 0 }]] },
+    "Zenith Interpret": { "main": [[{ "node": "Parse Plan", "type": "main", "index": 0 }]] },
+    "Parse Plan": { "main": [[{ "node": "Tool Call?", "type": "main", "index": 0 }]] },
+    "Tool Call?": {
+      "main": [
+        [{ "node": "MCP Call", "type": "main", "index": 0 }],
+        [{ "node": "Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "MCP Call": { "main": [[{ "node": "Build Summary Prompt", "type": "main", "index": 0 }]] },
+    "Build Summary Prompt": { "main": [[{ "node": "Zenith Summarize", "type": "main", "index": 0 }]] },
+    "Zenith Summarize": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Reply": { "main": [[{ "node": "Seen", "type": "main", "index": 0 }]] },
+    "Seen": { "main": [[{ "node": "Send text", "type": "main", "index": 0 }]] },
+    "Send text": { "main": [[{ "node": "Save Context", "type": "main", "index": 0 }]] }
+  }
+}

@@ -28,6 +28,6 @@ import { INTEGRATION_LOOKUP, noIntegrations } from './routing.types';
     // replace with the integration registry's implementation once it exists
     { provide: INTEGRATION_LOOKUP, useValue: noIntegrations },
   ],
-  exports: [InboundRouter, ConversationContextService],
+  exports: [InboundRouter, ConversationContextService, ATTEMPT_LIMITER],
 })
 export class RoutingModule {}

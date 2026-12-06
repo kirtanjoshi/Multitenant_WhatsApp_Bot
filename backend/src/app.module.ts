@@ -12,11 +12,13 @@ import { AuthMiddleware } from './core/middleware/auth.middleware';
 import { IntegrationContextMiddleware } from './core/middleware/integration-context.middleware';
 import { UserContextMiddleware } from './core/middleware/user-context.middleware';
 import { AutomationModule } from './feature-modules/automation/automation.module';
+import { ControlPlaneModule } from './feature-modules/control-plane/control-plane.module';
 import { IdentityModule } from './feature-modules/identity/identity.module';
 import { IdentityService } from './feature-modules/identity/identity.service';
 import { IntegrationModule } from './feature-modules/integration/integration.module';
 import { IntegrationService } from './feature-modules/integration/integration.service';
 import { MessagingModule } from './feature-modules/messaging/messaging.module';
+import { ProductivityModule } from './feature-modules/productivity/productivity.module';
 import { InboundRouter } from './feature-modules/routing/inbound-router.service';
 import { RoutingModule } from './feature-modules/routing/routing.module';
 import { HealthModule } from './health/health.module';
@@ -52,6 +54,8 @@ import { ZenithModule } from './integrations/zenith/zenith.module';
       senderResolver: IdentityService,
       inboundHandler: InboundRouter,
     }),
+    ControlPlaneModule,
+    ProductivityModule,
   ],
   providers: [
     { provide: INTEGRATION_OWNERSHIP, useExisting: IntegrationService },

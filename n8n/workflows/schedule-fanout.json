@@ -1,0 +1,95 @@
+{
+  "id": "waScheduleFanoutV1",
+  "name": "WA Schedule Fan-out (M2 - Sprint Summaries & Alerts)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "nodes": [
+    {
+      "id": "s1",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] }
+      }
+    },
+    {
+      "id": "s2",
+      "name": "Fetch Due Schedules",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/schedules/due' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "s3",
+      "name": "Call MCP Gateway",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/mcp/call' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ integrationId: $json.integrationId, namespacedTool: $json.action, args: $json.args || {} }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "s4",
+      "name": "Send Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL + '/api/sendText' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Api-Key", "value": "={{ $env.WAHA_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $env.WAHA_SESSION || 'default', chatId: $('Fetch Due Schedules').item.json.chatId, text: JSON.stringify($json).slice(0, 3500) }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": { "main": [[{ "node": "Fetch Due Schedules", "type": "main", "index": 0 }]] },
+    "Fetch Due Schedules": { "main": [[{ "node": "Call MCP Gateway", "type": "main", "index": 0 }]] },
+    "Call MCP Gateway": { "main": [[{ "node": "Send Summary", "type": "main", "index": 0 }]] }
+  }
+}

@@ -12,6 +12,16 @@ async function bootstrap() {
     rawBody: true,
   });
   app.use(helmet());
+  app.enableCors({
+    origin: (
+      process.env.DASHBOARD_ORIGIN ??
+      'http://localhost:3030,http://localhost:5173'
+    )
+      .split(',')
+      .map((o) => o.trim()),
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  });
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalPipes(
     new ValidationPipe({
@@ -20,7 +30,7 @@ async function bootstrap() {
       transform: true,
     }),
   );
-  await app.listen(AppConfig.app.port);
+  await app.listen(AppConfig.app.port, '0.0.0.0');
 }
 
 bootstrap();

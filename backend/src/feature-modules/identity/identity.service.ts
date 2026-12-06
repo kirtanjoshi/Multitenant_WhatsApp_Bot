@@ -45,6 +45,34 @@ export class IdentityService {
     );
   }
 
+  async listUsersWithIdentities(): Promise<
+    Array<{
+      id: string;
+      displayName: string;
+      status: string;
+      senderIds: string[];
+      createdAt: Date;
+    }>
+  > {
+    const [allUsers, allIdentities] = await Promise.all([
+      this.users.find(),
+      this.identities.find(),
+    ]);
+    const byUser = new Map<string, string[]>();
+    for (const ident of allIdentities) {
+      const list = byUser.get(ident.userId) ?? [];
+      list.push(ident.senderId);
+      byUser.set(ident.userId, list);
+    }
+    return allUsers.map((u) => ({
+      id: u.id,
+      displayName: u.displayName,
+      status: u.status,
+      senderIds: byUser.get(u.id) ?? [],
+      createdAt: u.createdAt,
+    }));
+  }
+
   /** Returns the plaintext code once; only its hash is persisted. */
   async createLinkCode(
     userId: string,

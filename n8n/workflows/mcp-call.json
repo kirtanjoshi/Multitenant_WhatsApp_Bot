@@ -1,0 +1,51 @@
+{
+  "id": "waMcpCallV1",
+  "name": "WA MCP Gateway Call (M2 - Generic & NextForge Reads)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "nodes": [
+    {
+      "id": "m1",
+      "name": "Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "m2",
+      "name": "MCP Gateway Call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/mcp/call' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ integrationId: $json.integrationId, namespacedTool: $json.namespacedTool, args: $json.args || {}, executionToken: $json.executionToken }) }}",
+        "options": { "timeout": 20000 }
+      }
+    }
+  ],
+  "connections": {
+    "Sub-workflow Trigger": { "main": [[{ "node": "MCP Gateway Call", "type": "main", "index": 0 }]] }
+  }
+}

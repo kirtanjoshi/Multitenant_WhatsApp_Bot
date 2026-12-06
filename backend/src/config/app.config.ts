@@ -73,5 +73,23 @@ export const AppConfig = {
     secret: secret('JWT_SECRET', 'dev-only-secret'),
     expiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
   },
+  controlPlane: {
+    serviceToken: secret(
+      'CONTROL_PLANE_SERVICE_TOKEN',
+      'dev-internal-service-token',
+    ),
+    contextTokenSecret: secret(
+      'CONTEXT_TOKEN_SECRET',
+      'dev-context-token-secret',
+    ),
+    contextTokenTtlSeconds: parseInt(
+      process.env.CONTEXT_TOKEN_TTL_SECONDS ?? '900',
+      10,
+    ),
+    leaseTtlSeconds: Math.min(
+      3600,
+      parseInt(process.env.CREDENTIAL_LEASE_TTL_SECONDS ?? '900', 10),
+    ),
+  },
   integration: integrationKeyRing(),
 };

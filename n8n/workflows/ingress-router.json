@@ -1,0 +1,368 @@
+{
+  "id": "waIngressRouterV1",
+  "name": "WA Ingress, Router and Send (M1)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "waha-ingress-prod-0001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha",
+        "responseMode": "onReceived",
+        "options": { "rawBody": true }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Raw body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [180, 0],
+      "parameters": {
+        "jsCode": "const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nreturn [{ json: { rawBodyBase64: buf.toString('base64'), headers: $json.headers } }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Gate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [360, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/gate' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ rawBodyBase64: $json.rawBodyBase64, headers: $json.headers }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [540, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-allow",
+              "leftValue": "={{ $json.allow }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Direct reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, -40],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-direct",
+              "leftValue": "={{ $json.directReply || '' }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Command?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [920, 60],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "help",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r-help", "leftValue": "={{ $json.text.trim().toLowerCase() }}", "rightValue": "help", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            },
+            {
+              "outputKey": "ping",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r-ping", "leftValue": "={{ $json.text.trim().toLowerCase() }}", "rightValue": "ping", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            },
+            {
+              "outputKey": "reset",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r-reset", "leftValue": "={{ $json.text.trim().toLowerCase() }}", "rightValue": "reset", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra", "renameFallbackOutput": "free text" }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Help text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1140, -140],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a1", "name": "replyText", "type": "string", "value": "Commands: help, ping, reset, confirm <code>. Anything else goes to the assistant." }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Pong",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1140, -20],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a2", "name": "replyText", "type": "string", "value": "pong" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Reset context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 100],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/context?conversationId=' + encodeURIComponent($('Gate').first().json.chatId) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Gate').first().json.contextToken }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n9b",
+      "name": "Reset reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1320, 100],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a-reset", "name": "replyText", "type": "string", "value": "Conversation context cleared." }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Zenith",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ZENITH_URL + '/transform-text/' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, prompt: 'Reply briefly and helpfully to this WhatsApp message. Reply with the answer only.' }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1500, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a3", "name": "replyText", "type": "string", "value": "={{ $json.directReply || $json.replyText || $json.transformed_text }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Claim reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1680, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/reply/claim' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Gate').first().json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ replyKey: $('Gate').first().json.replyKey }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n13",
+      "name": "Claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1860, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-claim",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Send text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2040, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL + '/api/sendText' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Api-Key", "value": "={{ $env.WAHA_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $('Gate').first().json.session, chatId: $('Gate').first().json.chatId, text: $('Reply').first().json.replyText, reply_to: $('Gate').first().json.messageId }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2220, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/audit' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Gate').first().json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'message.reply', target: 'whatsapp', decision: 'allow', outcome: 'sent' }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Raw body", "type": "main", "index": 0 }]] },
+    "Raw body": { "main": [[{ "node": "Gate", "type": "main", "index": 0 }]] },
+    "Gate": { "main": [[{ "node": "Allowed?", "type": "main", "index": 0 }]] },
+    "Allowed?": { "main": [[{ "node": "Direct reply?", "type": "main", "index": 0 }], []] },
+    "Direct reply?": {
+      "main": [
+        [{ "node": "Reply", "type": "main", "index": 0 }],
+        [{ "node": "Command?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Command?": {
+      "main": [
+        [{ "node": "Help text", "type": "main", "index": 0 }],
+        [{ "node": "Pong", "type": "main", "index": 0 }],
+        [{ "node": "Reset context", "type": "main", "index": 0 }],
+        [{ "node": "Zenith", "type": "main", "index": 0 }]
+      ]
+    },
+    "Help text": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Pong": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Reset context": { "main": [[{ "node": "Reset reply", "type": "main", "index": 0 }]] },
+    "Reset reply": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Zenith": { "main": [[{ "node": "Reply", "type": "main", "index": 0 }]] },
+    "Reply": { "main": [[{ "node": "Claim reply", "type": "main", "index": 0 }]] },
+    "Claim reply": { "main": [[{ "node": "Claimed?", "type": "main", "index": 0 }]] },
+    "Claimed?": { "main": [[{ "node": "Send text", "type": "main", "index": 0 }], []] },
+    "Send text": { "main": [[{ "node": "Audit", "type": "main", "index": 0 }]] }
+  }
+}

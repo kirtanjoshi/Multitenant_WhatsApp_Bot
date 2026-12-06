@@ -43,7 +43,7 @@ export class MessagingModule {
         { provide: SENDER_RESOLVER, useExisting: senderResolver },
         { provide: INBOUND_HANDLER, useExisting: inboundHandler },
       ],
-      exports: [MESSAGING_ADAPTER, MESSAGE_SENDER],
+      exports: [MESSAGING_ADAPTER, MESSAGE_SENDER, DEDUP_STORE],
     };
   }
 }

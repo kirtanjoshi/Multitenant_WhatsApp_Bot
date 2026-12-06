@@ -161,6 +161,30 @@ export class IntegrationService
     return found !== null;
   }
 
+  /** Internal control-plane lookup without HTTP UserContext: returns active integration for userId. */
+  async findActiveForUser(
+    integrationId: string,
+    userId: string,
+  ): Promise<Integration | null> {
+    if (!UUID.test(integrationId) || !UUID.test(userId)) return null;
+    return this.repository.findOne({
+      where: { id: integrationId, userId, enabled: true, revokedAt: IsNull() },
+    });
+  }
+
+  /** Lists all active MCP integrations belonging to userId (server-side only). */
+  async listActiveMcpForUser(userId: string): Promise<Integration[]> {
+    if (!UUID.test(userId)) return [];
+    return this.repository.find({
+      where: {
+        userId,
+        type: IntegrationType.Mcp,
+        enabled: true,
+        revokedAt: IsNull(),
+      },
+    });
+  }
+
   /** Server-side only (never expose over HTTP): decrypted secrets for an active integration. */
   async getCredentials(integrationId: string): Promise<CredentialPayload> {
     if (!UUID.test(integrationId)) throw new NotFoundException();

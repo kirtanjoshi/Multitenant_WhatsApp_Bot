@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Param,
   ParseUUIDPipe,
   Post,
@@ -15,6 +16,11 @@ import { IdentityService } from './identity.service';
 @UseGuards(AdminGuard)
 export class IdentityController {
   constructor(private readonly identity: IdentityService) {}
+
+  @Get('users')
+  listUsers() {
+    return this.identity.listUsersWithIdentities();
+  }
 
   @Post('users')
   async createUser(@Body() dto: CreateUserDto) {

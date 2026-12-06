@@ -1,0 +1,106 @@
+{
+  "id": "waGmailReplyV1",
+  "name": "WA Gmail Approved Reply (M2 - Leased Token + Approval)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "nodes": [
+    {
+      "id": "g1",
+      "name": "Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "g2",
+      "name": "Consume Approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/approvals/consume' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ code: $json.approvalCode, payload: $json.replyPayload }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "g3",
+      "name": "Lease Gmail Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONTROL_PLANE_URL + '/internal/credentials/lease' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CONTROL_PLANE_SERVICE_TOKEN }}" },
+            { "name": "x-context-token", "value": "={{ $('Sub-workflow Trigger').first().json.contextToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ integrationId: $json.integrationId, ttlSeconds: 300 }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "g4",
+      "name": "Build RFC2822 MIME",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0],
+      "parameters": {
+        "jsCode": "const p = $('Sub-workflow Trigger').first().json.replyPayload;\nconst clean = (v) => String(v || '').replace(/[\\r\\n]+/g, ' ').trim();\nconst lines = [\n  `To: ${clean(p.to)}`,\n  `Subject: ${clean(p.subject)}`,\n  p.inReplyTo ? `In-Reply-To: ${clean(p.inReplyTo)}` : null,\n  p.references ? `References: ${clean(p.references)}` : null,\n  'Content-Type: text/plain; charset=utf-8',\n  '',\n  String(p.body || '')\n].filter((l) => l !== null).join('\\r\\n');\nreturn [{ json: { raw: Buffer.from(lines, 'utf8').toString('base64url'), threadId: p.threadId, accessToken: $json.accessToken } }];"
+      }
+    },
+    {
+      "id": "g5",
+      "name": "Gmail Send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $json.accessToken }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ raw: $json.raw, threadId: $json.threadId }) }}",
+        "options": { "timeout": 15000 }
+      }
+    }
+  ],
+  "connections": {
+    "Sub-workflow Trigger": { "main": [[{ "node": "Consume Approval", "type": "main", "index": 0 }]] },
+    "Consume Approval": { "main": [[{ "node": "Lease Gmail Token", "type": "main", "index": 0 }]] },
+    "Lease Gmail Token": { "main": [[{ "node": "Build RFC2822 MIME", "type": "main", "index": 0 }]] },
+    "Build RFC2822 MIME": { "main": [[{ "node": "Gmail Send", "type": "main", "index": 0 }]] }
+  }
+}

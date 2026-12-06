@@ -1,0 +1,4 @@
+.env
+.scenario.env
+out/
+node_modules/
