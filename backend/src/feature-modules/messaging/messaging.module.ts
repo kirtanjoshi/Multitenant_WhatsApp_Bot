@@ -1,10 +1,4 @@
-import {
-  DynamicModule,
-  Logger,
-  Module,
-  ModuleMetadata,
-  Type,
-} from '@nestjs/common';
+import { DynamicModule, Module, ModuleMetadata, Type } from '@nestjs/common';
 import { MESSAGE_SENDER } from '../automation/outbound/message-sender';
 import { createDedupStore } from './dedup.store';
 import {
@@ -19,20 +13,13 @@ import { WahaAdapter } from './waha.adapter';
 import { WahaMessageSender } from './waha-message-sender';
 import { WahaWebhookController } from './waha-webhook.controller';
 
-/** Placeholder until the router exists: logs ids only, never message text. */
-const noopInboundHandler: InboundHandler = {
-  async handle(message, user) {
-    new Logger('InboundHandler').log(
-      `message ${message.providerMessageId} for user ${user.id}`,
-    );
-  },
-};
-
 export interface MessagingModuleOptions {
-  /** Modules that export the sender resolver's class (e.g. IdentityModule). */
+  /** Modules that export the sender resolver's and inbound handler's classes. */
   imports: NonNullable<ModuleMetadata['imports']>;
   /** Class implementing SenderResolver, e.g. IdentityService. */
   senderResolver: Type<SenderResolver>;
+  /** Class implementing InboundHandler, e.g. InboundRouter. */
+  inboundHandler: Type<InboundHandler>;
 }
 
 @Module({})
@@ -40,6 +27,7 @@ export class MessagingModule {
   static register({
     imports,
     senderResolver,
+    inboundHandler,
   }: MessagingModuleOptions): DynamicModule {
     return {
       module: MessagingModule,
@@ -53,7 +41,7 @@ export class MessagingModule {
         { provide: MESSAGE_SENDER, useClass: WahaMessageSender },
         { provide: DEDUP_STORE, useFactory: createDedupStore },
         { provide: SENDER_RESOLVER, useExisting: senderResolver },
-        { provide: INBOUND_HANDLER, useValue: noopInboundHandler },
+        { provide: INBOUND_HANDLER, useExisting: inboundHandler },
       ],
       exports: [MESSAGING_ADAPTER, MESSAGE_SENDER],
     };

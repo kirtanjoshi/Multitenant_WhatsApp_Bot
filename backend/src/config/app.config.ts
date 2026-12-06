@@ -11,6 +11,39 @@ function secret(name: string, devFallback: string): string {
   return devFallback;
 }
 
+/** INTEGRATION_ENCRYPTION_KEYS="id1:base64key,id2:base64key" (32-byte keys); old ids stay for decrypt. */
+function integrationKeyRing(): {
+  keys: Record<string, Buffer>;
+  currentKeyId: string;
+} {
+  const raw = process.env.INTEGRATION_ENCRYPTION_KEYS;
+  if (!raw) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('INTEGRATION_ENCRYPTION_KEYS must be set in production');
+    }
+    return { keys: {}, currentKeyId: '' };
+  }
+  const keys: Record<string, Buffer> = {};
+  for (const entry of raw.split(',')) {
+    const [id, encoded] = entry.trim().split(':');
+    const key = Buffer.from(encoded ?? '', 'base64');
+    if (!id || key.length !== 32) {
+      throw new Error(
+        'INTEGRATION_ENCRYPTION_KEYS needs "id:base64" 32-byte keys',
+      );
+    }
+    keys[id] = key;
+  }
+  const currentKeyId =
+    process.env.INTEGRATION_ENCRYPTION_CURRENT_KEY_ID || Object.keys(keys)[0];
+  if (!keys[currentKeyId]) {
+    throw new Error(
+      'INTEGRATION_ENCRYPTION_CURRENT_KEY_ID is not in the key list',
+    );
+  }
+  return { keys, currentKeyId };
+}
+
 export const AppConfig = {
   app: {
     port: parseInt(process.env.APP_PORT ?? '3100', 10),
@@ -40,4 +73,5 @@ export const AppConfig = {
     secret: secret('JWT_SECRET', 'dev-only-secret'),
     expiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
   },
+  integration: integrationKeyRing(),
 };

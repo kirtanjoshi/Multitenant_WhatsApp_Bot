@@ -37,8 +37,13 @@ export interface SenderResolver {
   resolveUserBySender(senderId: string): Promise<{ id: string } | null>;
 }
 
+/** The only text an unknown sender may send that is not dropped: `link <CODE>` (trimmed, case-insensitive). */
+export const LINK_COMMAND = /^link ([A-Z0-9]{10})$/i;
+
 export interface InboundHandler {
   handle(message: InboundMessage, user: { id: string }): Promise<void>;
+  /** Unknown sender whose text matched LINK_COMMAND; must stay silent on failure. */
+  handleLinkAttempt?(message: InboundMessage): Promise<void>;
 }
 
 export const MESSAGING_ADAPTER = Symbol('MESSAGING_ADAPTER');

@@ -32,6 +32,7 @@ const dm = {
 function setup(known = true) {
   const handler = {
     handle: jest.fn().mockResolvedValue(undefined),
+    handleLinkAttempt: jest.fn().mockResolvedValue(undefined),
   } satisfies InboundHandler;
   const resolver: SenderResolver = {
     resolveUserBySender: jest
@@ -100,6 +101,22 @@ describe('WahaWebhookController', () => {
   it('does nothing for an unknown sender (AT-01)', async () => {
     const { handler, send, post } = setup(false);
     await expect(post(event(dm))).resolves.toEqual({ ok: true });
+    expect(handler.handle).not.toHaveBeenCalled();
+    expect(handler.handleLinkAttempt).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('passes only an exact link command from an unknown sender', async () => {
+    const { handler, send, post } = setup(false);
+    const texts = ['link ABCDE23456 please', 'pls link ABCDE23456', 'link'];
+    for (const [i, body] of texts.entries()) {
+      await post(event({ ...dm, id: `false_111@lid_N${i}`, body }));
+    }
+    expect(handler.handleLinkAttempt).not.toHaveBeenCalled();
+    await post(
+      event({ ...dm, id: 'false_111@lid_OK', body: 'link abcde23456' }),
+    );
+    expect(handler.handleLinkAttempt).toHaveBeenCalledTimes(1);
     expect(handler.handle).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });

@@ -17,6 +17,7 @@ import {
   DedupStore,
   INBOUND_HANDLER,
   InboundHandler,
+  LINK_COMMAND,
   MESSAGING_ADAPTER,
   MessagingAdapter,
   SENDER_RESOLVER,
@@ -57,6 +58,14 @@ export class WahaWebhookController {
       }
       const user = await this.senders.resolveUserBySender(message.senderId);
       if (!user) {
+        // Onboarding: only an exact `link <CODE>` passes; the handler stays silent on failure.
+        if (
+          this.handler.handleLinkAttempt &&
+          LINK_COMMAND.test(message.text.trim())
+        ) {
+          await this.handler.handleLinkAttempt(message);
+          continue;
+        }
         // AT-01: unknown sender gets nothing, and nothing is stored. No message text in logs.
         this.logger.warn(
           `ignored message ${message.providerMessageId} from unknown sender`,

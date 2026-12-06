@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { QueueModule } from './common/queue/queue.module';
 import { AppConfig } from './config/app.config';
 import { ContextModule } from './core/context/context.module';
+import { INTEGRATION_OWNERSHIP } from './core/context/integration-ownership';
 import { GlobalAuthGuard } from './core/http/guards/global-auth.guard';
 import { ResponseTransformInterceptor } from './core/http/interceptors/response-transform.interceptor';
 import { AuthMiddleware } from './core/middleware/auth.middleware';
@@ -13,7 +14,11 @@ import { UserContextMiddleware } from './core/middleware/user-context.middleware
 import { AutomationModule } from './feature-modules/automation/automation.module';
 import { IdentityModule } from './feature-modules/identity/identity.module';
 import { IdentityService } from './feature-modules/identity/identity.service';
+import { IntegrationModule } from './feature-modules/integration/integration.module';
+import { IntegrationService } from './feature-modules/integration/integration.service';
 import { MessagingModule } from './feature-modules/messaging/messaging.module';
+import { InboundRouter } from './feature-modules/routing/inbound-router.service';
+import { RoutingModule } from './feature-modules/routing/routing.module';
 import { HealthModule } from './health/health.module';
 import { ZenithModule } from './integrations/zenith/zenith.module';
 
@@ -41,12 +46,15 @@ import { ZenithModule } from './integrations/zenith/zenith.module';
     ZenithModule,
     IdentityModule,
     AutomationModule,
+    IntegrationModule,
     MessagingModule.register({
-      imports: [IdentityModule],
+      imports: [IdentityModule, RoutingModule],
       senderResolver: IdentityService,
+      inboundHandler: InboundRouter,
     }),
   ],
   providers: [
+    { provide: INTEGRATION_OWNERSHIP, useExisting: IntegrationService },
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
     { provide: APP_INTERCEPTOR, useClass: ResponseTransformInterceptor },
   ],
