@@ -1,0 +1,14 @@
+{
+  "name": "poc-gmail",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "auth": "node --env-file-if-exists=.env auth.ts",
+    "search": "node --env-file-if-exists=.env search.ts",
+    "read": "node --env-file-if-exists=.env read.ts",
+    "reply": "node --env-file-if-exists=.env reply.ts",
+    "test": "node --test lib.test.ts"
+  },
+  "dependencies": { "googleapis": "191.0.0" }
+}

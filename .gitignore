@@ -1,0 +1,8 @@
+.claude/
+*.docx
+node_modules/
+dist/
+.env
+.token.json
+.sent-ledger.json
+*.tsbuildinfo
