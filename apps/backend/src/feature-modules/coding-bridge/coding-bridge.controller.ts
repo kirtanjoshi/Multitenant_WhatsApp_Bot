@@ -7,6 +7,8 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  NotFoundException,
+  Optional,
   Param,
   Post,
   UnauthorizedException,
@@ -17,6 +19,7 @@ import { Public } from '../../utils/decorators/public.decorator';
 import { ContextTokenService } from '../control-plane/context-token.service';
 import { InternalServiceGuard } from '../control-plane/internal-service.guard';
 import { ApprovalService } from '../productivity/approval.service';
+import { AntigravityBridgeService } from './antigravity/antigravity-bridge.service';
 import { BridgeHubService } from './bridge-hub.service';
 import {
   CodingRunner,
@@ -30,6 +33,7 @@ export class CodingBridgeController {
     private readonly userContext: UserContext,
     private readonly projects: ProjectRegistryService,
     private readonly hub: BridgeHubService,
+    @Optional() private readonly antigravity?: AntigravityBridgeService,
   ) {}
 
   private requireUserId(): string {
@@ -79,14 +83,31 @@ export class CodingBridgeController {
   }
 
   @Get('jobs')
-  listJobs() {
-    return this.hub.listJobsForUser(this.requireUserId());
+  async listJobs() {
+    const userId = this.requireUserId();
+    const hubJobs = this.hub.listJobsForUser(userId);
+    if (!this.antigravity) return hubJobs;
+    const agJobs = await this.antigravity.listJobsForUser(userId);
+    const seen = new Set(agJobs.map((j) => j.id));
+    const merged = [...agJobs, ...hubJobs.filter((j) => !seen.has(j.id))];
+    return merged.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
   }
 
   @Post('jobs/:id/cancel')
   @HttpCode(HttpStatus.OK)
-  cancelJob(@Param('id') id: string) {
-    return this.hub.cancelJob(this.requireUserId(), id);
+  async cancelJob(@Param('id') id: string) {
+    const userId = this.requireUserId();
+    try {
+      return this.hub.cancelJob(userId, id);
+    } catch (err) {
+      if (!(err instanceof NotFoundException) || !this.antigravity) {
+        throw err;
+      }
+      return this.antigravity.cancelJobById(userId, id);
+    }
   }
 }
 
@@ -152,9 +173,7 @@ export class InternalBridgeController {
     const projectName = body?.projectName?.trim();
     const prompt = body?.prompt?.trim();
     if (!projectName || !prompt) {
-      throw new BadRequestException(
-        'Use format: code <projectName>: <prompt>',
-      );
+      throw new BadRequestException('Use format: code <projectName>: <prompt>');
     }
     const list = this.projects.listForUser(ctx.userId);
     const project = list.find(
@@ -209,7 +228,10 @@ export class InternalBridgeController {
       chatId?: string;
     };
     if (code) {
-      payload = this.approvals.getPendingPayload(ctx.userId, code) as typeof payload;
+      payload = this.approvals.getPendingPayload(
+        ctx.userId,
+        code,
+      ) as typeof payload;
     } else {
       const latest = this.approvals.getLatestPending(ctx.userId);
       if (!latest) {

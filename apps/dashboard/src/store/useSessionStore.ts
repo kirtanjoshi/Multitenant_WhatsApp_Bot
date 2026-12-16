@@ -32,7 +32,8 @@ export const useSessionStore = create<SessionState>((set) => ({
     sessionStorage.setItem(STORAGE_URL_KEY, baseUrl);
     set({ baseUrl });
   },
-  setToken: (token) => {
+  setToken: (raw) => {
+    const token = raw.trim().replace(/^Bearer\s+/i, '');
     sessionStorage.setItem(STORAGE_TOKEN_KEY, token);
     set({ token });
   },

@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ZenithModule } from '../../integrations/zenith/zenith.module';
 import { AutomationModule } from '../automation/automation.module';
+import { CodingBridgeModule } from '../coding-bridge/coding-bridge.module';
 import { IdentityModule } from '../identity/identity.module';
 import { ATTEMPT_LIMITER, createAttemptLimiter } from './attempt-limiter';
 import { ConversationContext } from './conversation-context.entity';
@@ -18,6 +19,7 @@ import { INTEGRATION_LOOKUP, noIntegrations } from './routing.types';
     IdentityModule,
     AutomationModule,
     ZenithModule,
+    forwardRef(() => CodingBridgeModule),
   ],
   providers: [
     ConversationContextService,

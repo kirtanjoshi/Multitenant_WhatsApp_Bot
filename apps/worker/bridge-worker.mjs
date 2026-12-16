@@ -1,11 +1,9 @@
 // Outbound-only local laptop worker for WhatsApp AI Assistant (WHATSAPP-27).
-// Supports both Antigravity (local ConversationService) and Claude Code CLI (scrubbed env).
+// Runs headless Claude Code CLI jobs with scrubbed env (Antigravity jobs run in-process via CDP + Hooks).
 // Usage:
 //   CONTROL_PLANE_URL=http://localhost:3100 BRIDGE_WORKER_TOKEN=wrk_... npm run start:worker
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 
 const BASE_URL = (process.env.CONTROL_PLANE_URL || 'http://localhost:3100').replace(/\/+$/, '');
 const WORKER_TOKEN = process.env.BRIDGE_WORKER_TOKEN || '';
@@ -56,107 +54,6 @@ function scrubbedEnv() {
   return env;
 }
 
-function readLastAssistantReply(convId) {
-  try {
-    const logPath = join(
-      homedir(),
-      '.gemini',
-      'antigravity',
-      'brain',
-      convId,
-      '.system_generated',
-      'logs',
-      'transcript.jsonl',
-    );
-    if (!existsSync(logPath)) return null;
-    const lines = readFileSync(logPath, 'utf8').trim().split(/\r?\n/);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const entry = JSON.parse(lines[i]);
-      if (
-        entry?.type === 'PLANNER_RESPONSE' &&
-        typeof entry.content === 'string' &&
-        entry.content.trim()
-      ) {
-        return entry.content.trim();
-      }
-    }
-  } catch {
-    /* fallback to state.summary */
-  }
-  return null;
-}
-
-async function runAntigravityJob(job) {
-  const lsAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
-  const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
-  if (!lsAddr || !csrf) {
-    throw new Error(
-      'ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN must be set to use the Antigravity runner',
-    );
-  }
-  const projectId = job.antigravityProjectId || process.env.ANTIGRAVITY_PROJECT_ID;
-  const enrichedPrompt = [
-    `[WhatsApp Coding Job | Project: ${job.projectName} | Workspace: ${job.workingDir}]`,
-    'Work inside this workspace autonomously and reply concisely with the final result (do not pause to ask clarifying questions unless completely blocked).',
-    '',
-    job.prompt,
-  ].join('\n');
-
-  const headers = {
-    'Content-Type': 'application/json',
-    'Connect-Protocol-Version': '1',
-    'x-antigravity-csrf-token': csrf,
-  };
-  const payload = {
-    title: `WhatsApp: ${job.projectName}`,
-    tags: ['whatsapp-bridge'],
-    prompt: [{ text: enrichedPrompt }],
-    ...(projectId ? { projectId } : {}),
-  };
-  const res = await fetch(
-    `http://${lsAddr}/product.v1.ConversationService/CreateConversation`,
-    { method: 'POST', headers, body: JSON.stringify(payload) },
-  );
-  if (!res.ok) {
-    throw new Error(`Antigravity CreateConversation failed (HTTP ${res.status})`);
-  }
-  const data = await res.json();
-  const convId = data?.conversation?.id;
-  if (!convId) {
-    throw new Error('Antigravity did not return a conversation ID');
-  }
-  console.log(`[worker] Antigravity conversation ${convId} started; waiting for completion...`);
-
-  // Poll GetConversation until RUN_STATE_IDLE (up to 5 minutes)
-  let summary = '';
-  const deadline = Date.now() + 5 * 60_000;
-  await new Promise((r) => setTimeout(r, 4000));
-  while (Date.now() < deadline) {
-    const stRes = await fetch(
-      `http://${lsAddr}/product.v1.ConversationService/GetConversation`,
-      { method: 'POST', headers, body: JSON.stringify({ conversationId: convId }) },
-    );
-    if (stRes.ok) {
-      const conv = await stRes.json();
-      const runState = conv?.state?.runState;
-      summary = conv?.state?.summary || summary;
-      if (runState === 'RUN_STATE_IDLE') break;
-    }
-    await new Promise((r) => setTimeout(r, 3000));
-  }
-
-  const finalText =
-    readLastAssistantReply(convId) ||
-    summary ||
-    `Antigravity conversation (${convId}) finished in ${job.projectName}.`;
-
-  await api(`/bridge/worker/jobs/${job.id}/update`, {
-    status: 'completed',
-    exitCode: 0,
-    summary: finalText.slice(0, 1900),
-  });
-}
-
 async function runClaudeJob(job) {
   if (!existsSync(job.workingDir)) {
     throw new Error(`Working directory does not exist: ${job.workingDir}`);
@@ -199,10 +96,11 @@ async function executeJob(job) {
   console.log(`[worker] starting job ${job.id} (${job.runner}) in ${job.workingDir}`);
   try {
     if (job.runner === 'antigravity') {
-      await runAntigravityJob(job);
-    } else {
-      await runClaudeJob(job);
+      throw new Error(
+        'Antigravity jobs run directly in-process via CDP + Hooks (not via bridge-worker polling).',
+      );
     }
+    await runClaudeJob(job);
     console.log(`[worker] finished job ${job.id}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

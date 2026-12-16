@@ -23,6 +23,10 @@ export interface ContextChange {
   turns?: ContextTurn[];
   /** undefined keeps the current selection; null clears it. */
   selectedIntegrationId?: string | null;
+  /** undefined keeps the current selection; null clears it. */
+  selectedProjectId?: string | null;
+  /** undefined keeps the current selection; null clears it. */
+  selectedConversationId?: string | null;
 }
 
 /** Every query is scoped by userId, so contexts of different users can never mix. */
@@ -66,6 +70,14 @@ export class ConversationContextService {
       change.selectedIntegrationId !== undefined
         ? change.selectedIntegrationId
         : (live?.selectedIntegrationId ?? null);
+    row.selectedProjectId =
+      change.selectedProjectId !== undefined
+        ? change.selectedProjectId
+        : (live?.selectedProjectId ?? null);
+    row.selectedConversationId =
+      change.selectedConversationId !== undefined
+        ? change.selectedConversationId
+        : (live?.selectedConversationId ?? null);
     row.expiresAt = new Date(Date.now() + CONTEXT_TTL_MS);
     try {
       return await this.repo.save(row);

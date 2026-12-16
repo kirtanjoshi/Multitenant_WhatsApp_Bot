@@ -25,7 +25,7 @@ import {
   APIMintWorkerToken,
 } from '../api/bridge.api';
 import { PageHeader } from '../components/common/PageHeader';
-import { CodingRunner } from '../dto/bridge.dto';
+import { CodingJobDto, CodingRunner } from '../dto/bridge.dto';
 import { useApiQuery } from '../hooks/use-api-query';
 import { useSessionStore } from '../store/useSessionStore';
 import {
@@ -33,12 +33,22 @@ import {
   successNotification,
 } from '../utils/notifications';
 
+const JOB_STATUS_COLOR: Record<CodingJobDto['status'], string> = {
+  completed: 'green',
+  failed: 'red',
+  awaiting_approval: 'yellow',
+  unknown: 'gray',
+  cancelled: 'gray',
+  queued: 'blue',
+  running: 'blue',
+};
+
 export function CodingBridgePage() {
   const token = useSessionStore((s) => s.token);
   const baseUrl = useSessionStore((s) => s.baseUrl);
   const [addOpen, setAddOpen] = useState(false);
   const [minted, setMinted] = useState<string | null>(null);
-  const keyPrefix = token ? `${baseUrl}:${token.slice(0, 12)}` : null;
+  const keyPrefix = token ? `${baseUrl}:${token.slice(-12)}` : null;
 
   const projects = useApiQuery(
     keyPrefix ? `APIGetBridgeProjects:${keyPrefix}` : null,
@@ -239,16 +249,7 @@ export function CodingBridgePage() {
                   </Table.Td>
                   <Table.Td>{j.runner}</Table.Td>
                   <Table.Td>
-                    <Badge
-                      size="sm"
-                      color={
-                        j.status === 'completed'
-                          ? 'green'
-                          : j.status === 'failed'
-                            ? 'red'
-                            : 'blue'
-                      }
-                    >
+                    <Badge size="sm" color={JOB_STATUS_COLOR[j.status] ?? 'blue'}>
                       {j.status}
                     </Badge>
                   </Table.Td>
@@ -293,7 +294,7 @@ export function CodingBridgePage() {
             <Select
               label="Runner"
               data={[
-                { value: 'antigravity', label: 'Antigravity (CreateConversation)' },
+                { value: 'antigravity', label: 'Antigravity IDE (CDP + Hooks)' },
                 { value: 'claude', label: 'Claude Code CLI (headless)' },
               ]}
               {...form.getInputProps('runner')}

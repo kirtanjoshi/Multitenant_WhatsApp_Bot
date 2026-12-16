@@ -29,7 +29,7 @@ export function UsersPage() {
   } | null>(null);
 
   const { data, error, isLoading, mutate } = useApiQuery(
-    token ? `APIGetUsers:${baseUrl}:${token.slice(0, 12)}` : null,
+    token ? `APIGetUsers:${baseUrl}:${token.slice(-12)}` : null,
     () => APIGetUsers(),
   );
 

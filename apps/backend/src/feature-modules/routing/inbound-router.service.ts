@@ -1,12 +1,15 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ZenithError } from '../../integrations/zenith/zenith.client';
 import { AuditService } from '../automation/audit/audit.service';
 import { OutboundMessageService } from '../automation/outbound/outbound-message.service';
+import { AntigravityCommandHandler } from '../coding-bridge/antigravity/antigravity-command.handler';
 import { InboundHandler, InboundMessage } from '../messaging/messaging.types';
 import {
+  AntigravityCommand,
   clarificationReply,
   Command,
   integrationsReply,
+  isAntigravityCommand,
   parseCommand,
   Replies,
   resolveTarget,
@@ -14,7 +17,11 @@ import {
   statusReply,
   suggestionReply,
 } from './commands';
-import { ConversationContextService } from './conversation-context.service';
+import { ConversationContext } from './conversation-context.entity';
+import {
+  ContextChange,
+  ConversationContextService,
+} from './conversation-context.service';
 import { IntentInterpreter } from './intent-interpreter';
 import { LinkFlowService } from './link-flow.service';
 import {
@@ -27,6 +34,7 @@ import {
 interface Routed {
   reply: string;
   outcome: string;
+  contextChange?: Omit<ContextChange, 'turns'>;
 }
 
 /** Bound as INBOUND_HANDLER: deterministic commands first, Zenith only to interpret free text. */
@@ -40,6 +48,7 @@ export class InboundRouter implements InboundHandler {
     private readonly outbound: OutboundMessageService,
     private readonly audit: AuditService,
     private readonly linkFlow: LinkFlowService,
+    @Optional() private readonly antigravity?: AntigravityCommandHandler,
   ) {}
 
   handleLinkAttempt(message: InboundMessage): Promise<void> {
@@ -48,7 +57,11 @@ export class InboundRouter implements InboundHandler {
 
   async handle(message: InboundMessage, user: { id: string }): Promise<void> {
     const command = parseCommand(message.text);
-    const { reply, outcome } = await this.route(command, message, user.id);
+    const { reply, outcome, contextChange } = await this.route(
+      command,
+      message,
+      user.id,
+    );
     // action only: never the message text
     await this.audit.record({
       userId: user.id,
@@ -68,6 +81,7 @@ export class InboundRouter implements InboundHandler {
     // reset leaves nothing behind; link text may hold a code
     if (command.kind === 'reset' || command.kind === 'link') return;
     await this.contexts.update(user.id, message.chatId, {
+      ...contextChange,
       turns: [
         { role: 'user', text: message.text },
         { role: 'assistant', text: reply },
@@ -80,6 +94,9 @@ export class InboundRouter implements InboundHandler {
     message: InboundMessage,
     userId: string,
   ): Promise<Routed> {
+    if (isAntigravityCommand(command)) {
+      return this.routeAntigravity(command, message, userId);
+    }
     switch (command.kind) {
       case 'help':
         return { reply: Replies.help, outcome: 'replied' };
@@ -97,8 +114,53 @@ export class InboundRouter implements InboundHandler {
       case 'use':
         return this.select(userId, message.chatId, command.name);
       case 'free':
-        return this.interpret(userId, message);
+        return this.routeFreeText(userId, message);
     }
+  }
+
+  private async routeAntigravity(
+    command: AntigravityCommand,
+    message: InboundMessage,
+    userId: string,
+  ): Promise<Routed> {
+    if (!this.antigravity) {
+      return {
+        reply: 'Antigravity bridge is not available.',
+        outcome: 'unavailable',
+      };
+    }
+    const context = await this.contexts.find(userId, message.chatId);
+    return this.antigravity.handleCommand(command, message, userId, {
+      selectedProjectId: context?.selectedProjectId ?? null,
+      selectedConversationId: context?.selectedConversationId ?? null,
+    });
+  }
+
+  private async routeFreeText(
+    userId: string,
+    message: InboundMessage,
+  ): Promise<Routed> {
+    if (this.antigravity) {
+      const quick = await this.antigravity.tryQuickApproval(
+        userId,
+        message.text,
+      );
+      if (quick) return quick;
+    }
+    const context = await this.contexts.find(userId, message.chatId);
+    if (this.antigravity && context?.selectedProjectId) {
+      return this.antigravity.handlePrompt(
+        userId,
+        message.chatId,
+        context.selectedProjectId,
+        message.text,
+        {
+          inboundMessageId: message.providerMessageId,
+          correlationId: correlationOf(message),
+        },
+      );
+    }
+    return this.interpret(userId, message, context);
   }
 
   private async status(userId: string, chatId: string): Promise<Routed> {
@@ -133,11 +195,13 @@ export class InboundRouter implements InboundHandler {
   private async interpret(
     userId: string,
     message: InboundMessage,
+    existingContext?: ConversationContext | null,
   ): Promise<Routed> {
-    const [active, context] = await Promise.all([
-      this.integrations.listActiveForUser(userId),
-      this.contexts.find(userId, message.chatId),
-    ]);
+    const active = await this.integrations.listActiveForUser(userId);
+    const context =
+      existingContext !== undefined
+        ? existingContext
+        : await this.contexts.find(userId, message.chatId);
     const target = resolveTarget(active, context?.selectedIntegrationId);
     if (target === 'ambiguous') {
       return { reply: clarificationReply(active), outcome: 'clarification' };

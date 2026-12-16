@@ -23,7 +23,14 @@ export interface CodingJobDto {
   projectName: string;
   runner: CodingRunner;
   prompt: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  status:
+    | 'queued'
+    | 'running'
+    | 'awaiting_approval'
+    | 'completed'
+    | 'failed'
+    | 'cancelled'
+    | 'unknown';
   summary: string | null;
   createdAt: string;
 }

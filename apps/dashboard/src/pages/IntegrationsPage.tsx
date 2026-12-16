@@ -25,7 +25,7 @@ export function IntegrationsPage() {
     useState<IntegrationDto | null>(null);
 
   const { data, error, isLoading, mutate } = useApiQuery(
-    token ? `APIGetIntegrations:${baseUrl}:${token.slice(0, 12)}` : null,
+    token ? `APIGetIntegrations:${baseUrl}:${token.slice(-12)}` : null,
     () => APIGetIntegrations(),
   );
 

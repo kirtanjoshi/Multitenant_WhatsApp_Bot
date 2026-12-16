@@ -37,6 +37,12 @@ export class ConversationContext {
   @Column({ type: 'varchar', length: 100, nullable: true })
   selectedIntegrationId!: string | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  selectedProjectId!: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  selectedConversationId!: string | null;
+
   @Column({ type: 'jsonb', default: () => "'[]'" })
   recentTurns!: ContextTurn[];
 
