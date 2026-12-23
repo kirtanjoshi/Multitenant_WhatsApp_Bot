@@ -7,7 +7,7 @@ import {
   JobQueue,
 } from '../../../common/queue/job-queue';
 import { AmbiguousSendError } from './ambiguous-send.error';
-import { MESSAGE_SENDER, MessageSender } from './message-sender';
+import { MESSAGE_SENDER, MessageSender, ReplyButtons } from './message-sender';
 import { OutboundMessage } from './outbound-message.entity';
 import { SendPacer } from './send-pacer';
 
@@ -19,6 +19,7 @@ export interface EnqueueOutboundInput {
   recipientSenderId: string;
   text: string;
   idempotencyKey: string;
+  buttons?: ReplyButtons;
 }
 
 @Injectable()
@@ -55,6 +56,7 @@ export class OutboundMessageService implements OnModuleInit {
           status: 'pending',
           providerMessageId: null,
           attempts: 0,
+          buttons: input.buttons ?? null,
         }),
       );
     } catch (err) {
@@ -83,6 +85,7 @@ export class OutboundMessageService implements OnModuleInit {
         row.recipientSenderId,
         row.text,
         row.idempotencyKey,
+        row.buttons ?? undefined,
       );
       row.status = 'sent';
       row.providerMessageId = result?.providerMessageId ?? null;

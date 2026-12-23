@@ -1,6 +1,7 @@
 import { DynamicModule, Module, ModuleMetadata, Type } from '@nestjs/common';
 import { MESSAGE_SENDER } from '../automation/outbound/message-sender';
 import { createDedupStore } from './dedup.store';
+import { InboundPipeline } from './inbound-pipeline';
 import {
   DEDUP_STORE,
   INBOUND_HANDLER,
@@ -9,8 +10,10 @@ import {
   SENDER_RESOLVER,
   SenderResolver,
 } from './messaging.types';
+import { PlatformMessageSender } from './platform-message-sender';
+import { TelegramBot } from './telegram-bot';
+import { TelegramPoller } from './telegram.poller';
 import { WahaAdapter } from './waha.adapter';
-import { WahaMessageSender } from './waha-message-sender';
 import { WahaWebhookController } from './waha-webhook.controller';
 
 export interface MessagingModuleOptions {
@@ -37,13 +40,16 @@ export class MessagingModule {
       controllers: [WahaWebhookController],
       providers: [
         WahaAdapter,
+        TelegramBot,
+        TelegramPoller,
+        InboundPipeline,
         { provide: MESSAGING_ADAPTER, useExisting: WahaAdapter },
-        { provide: MESSAGE_SENDER, useClass: WahaMessageSender },
+        { provide: MESSAGE_SENDER, useClass: PlatformMessageSender },
         { provide: DEDUP_STORE, useFactory: createDedupStore },
         { provide: SENDER_RESOLVER, useExisting: senderResolver },
         { provide: INBOUND_HANDLER, useExisting: inboundHandler },
       ],
-      exports: [MESSAGING_ADAPTER, MESSAGE_SENDER, DEDUP_STORE],
+      exports: [MESSAGING_ADAPTER, MESSAGE_SENDER, DEDUP_STORE, TelegramBot],
     };
   }
 }

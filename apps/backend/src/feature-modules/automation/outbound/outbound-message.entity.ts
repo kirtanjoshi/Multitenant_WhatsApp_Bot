@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { ReplyButtons } from './message-sender';
 
 export type OutboundStatus = 'pending' | 'sent' | 'failed' | 'unknown';
 
@@ -36,6 +37,9 @@ export class OutboundMessage {
 
   @Column({ type: 'int', default: 0 })
   attempts!: number;
+
+  @Column({ type: 'jsonb', nullable: true })
+  buttons!: ReplyButtons | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;

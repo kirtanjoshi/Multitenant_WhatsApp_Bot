@@ -5,7 +5,7 @@ import { IdentityService } from '../identity/identity.service';
 import { InboundMessage, LINK_COMMAND } from '../messaging/messaging.types';
 import { ATTEMPT_LIMITER, AttemptLimiter } from './attempt-limiter';
 import { Replies } from './commands';
-import { correlationOf, replyKey } from './routing.types';
+import { correlationOf, platformOf, replyKey } from './routing.types';
 
 /** Failed `link` attempts allowed per window; reaching a limit silently blocks further attempts. */
 export const LINK_LIMITS = {
@@ -82,7 +82,7 @@ export class LinkFlowService {
   ): Promise<void> {
     await this.audit.record({
       userId,
-      actor: 'whatsapp_sender',
+      actor: `${platformOf(message.senderId)}_sender`,
       action: 'identity.link',
       target: 'whatsapp_identity',
       decision,

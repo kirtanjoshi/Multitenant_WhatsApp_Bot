@@ -12,7 +12,7 @@ import { User } from './entities/user.entity';
 import { WhatsAppIdentity } from './entities/whatsapp-identity.entity';
 
 export const LINK_CODE_TTL_MS = 10 * 60 * 1000;
-// No 0/O/1/I/L: the code is typed by hand into WhatsApp.
+// No 0/O/1/I/L: the code is typed by hand into a chat.
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 10;
 const MAX_SENDER_ID_LENGTH = 128;

@@ -37,6 +37,8 @@ function parseSlashCommand(
   trimmed: string,
   normalized: string,
 ): Command | null {
+  if (normalized === '/start' || normalized === '/help')
+    return { kind: 'help' };
   if (normalized === '/projects') return { kind: 'ag_projects' };
   if (normalized === '/project' || normalized.startsWith('/project ')) {
     return {
@@ -55,7 +57,8 @@ function parseSlashCommand(
   if (normalized === '/stop') return { kind: 'ag_stop' };
   const allow = /^\/allow(?:\s+(\S+))?$/.exec(normalized);
   if (allow) return { kind: 'ag_allow', code: allow[1]?.toUpperCase() };
-  const deny = /^\/deny(?:\s+(\S+))?$/.exec(normalized);
+  // /reject is an alias of /deny (buttons use it for a friendlier label)
+  const deny = /^\/(?:deny|reject)(?:\s+(\S+))?$/.exec(normalized);
   if (deny) return { kind: 'ag_deny', code: deny[1]?.toUpperCase() };
   return null;
 }
@@ -75,8 +78,7 @@ export function parseCommand(text: string): Command {
 }
 
 export const Replies = {
-  linked:
-    'Your WhatsApp number is now linked. Send "help" to see what I can do.',
+  linked: 'This chat is now linked. Send "help" to see what I can do.',
   help: [
     'Commands:',
     '- help: this list',
@@ -86,7 +88,7 @@ export const Replies = {
     '- reset: clear this conversation context',
     '- /projects, /project <name>: list or select an Antigravity project',
     '- /chats, /chat <selector>, /new <prompt>: manage IDE chats',
-    '- /status, /stop, /allow [code], /deny [code]: IDE control & approvals',
+    '- /status, /stop, /allow [code], /deny [code] (or /reject): IDE control & approvals',
   ].join('\n'),
   alreadyLinked: 'This number is already linked to your account.',
   reset: 'Conversation context cleared.',

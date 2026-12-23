@@ -1,4 +1,5 @@
 import { InboundMessage } from '../messaging/messaging.types';
+import { TELEGRAM_PREFIX } from '../messaging/telegram-bot';
 
 /** What the router needs from the integration registry: the user's active integrations only. */
 export interface IntegrationSummary {
@@ -26,3 +27,6 @@ export const replyKey = (message: InboundMessage) =>
 /** Audit correlation id (column is varchar(100)). */
 export const correlationOf = (message: InboundMessage) =>
   message.providerMessageId.slice(0, 100);
+
+export const platformOf = (chatOrSenderId: string): 'telegram' | 'whatsapp' =>
+  chatOrSenderId.startsWith(TELEGRAM_PREFIX) ? 'telegram' : 'whatsapp';

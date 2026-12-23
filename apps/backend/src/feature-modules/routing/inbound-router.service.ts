@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ZenithError } from '../../integrations/zenith/zenith.client';
 import { AuditService } from '../automation/audit/audit.service';
+import { ReplyButtons } from '../automation/outbound/message-sender';
 import { OutboundMessageService } from '../automation/outbound/outbound-message.service';
 import { AntigravityCommandHandler } from '../coding-bridge/antigravity/antigravity-command.handler';
 import { InboundHandler, InboundMessage } from '../messaging/messaging.types';
@@ -28,12 +29,14 @@ import {
   correlationOf,
   INTEGRATION_LOOKUP,
   IntegrationLookup,
+  platformOf,
   replyKey,
 } from './routing.types';
 
 interface Routed {
   reply: string;
   outcome: string;
+  buttons?: ReplyButtons;
   contextChange?: Omit<ContextChange, 'turns'>;
 }
 
@@ -57,7 +60,7 @@ export class InboundRouter implements InboundHandler {
 
   async handle(message: InboundMessage, user: { id: string }): Promise<void> {
     const command = parseCommand(message.text);
-    const { reply, outcome, contextChange } = await this.route(
+    const { reply, outcome, buttons, contextChange } = await this.route(
       command,
       message,
       user.id,
@@ -65,7 +68,7 @@ export class InboundRouter implements InboundHandler {
     // action only: never the message text
     await this.audit.record({
       userId: user.id,
-      actor: 'whatsapp_user',
+      actor: `${platformOf(message.senderId)}_user`,
       action: 'routing.message',
       target: command.kind,
       decision: 'allow',
@@ -77,6 +80,7 @@ export class InboundRouter implements InboundHandler {
       recipientSenderId: message.chatId,
       text: reply,
       idempotencyKey: replyKey(message),
+      buttons,
     });
     // reset leaves nothing behind; link text may hold a code
     if (command.kind === 'reset' || command.kind === 'link') return;
@@ -99,7 +103,16 @@ export class InboundRouter implements InboundHandler {
     }
     switch (command.kind) {
       case 'help':
-        return { reply: Replies.help, outcome: 'replied' };
+        return {
+          reply: Replies.help,
+          outcome: 'replied',
+          buttons: [
+            [
+              { text: 'Projects', command: '/projects' },
+              { text: 'Status', command: '/status' },
+            ],
+          ],
+        };
       case 'link':
         return { reply: Replies.alreadyLinked, outcome: 'replied' };
       case 'reset':
@@ -143,6 +156,7 @@ export class InboundRouter implements InboundHandler {
     if (this.antigravity) {
       const quick = await this.antigravity.tryQuickApproval(
         userId,
+        message.chatId,
         message.text,
       );
       if (quick) return quick;

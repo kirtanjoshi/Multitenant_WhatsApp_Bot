@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { InMemoryDedupStore } from './dedup.store';
+import { InboundPipeline } from './inbound-pipeline';
 import { InboundHandler, SenderResolver } from './messaging.types';
 import { WahaAdapter } from './waha.adapter';
 import { WahaWebhookController } from './waha-webhook.controller';
@@ -43,9 +44,7 @@ function setup(known = true) {
   const send = jest.spyOn(adapter, 'sendText');
   const controller = new WahaWebhookController(
     adapter,
-    new InMemoryDedupStore(),
-    resolver,
-    handler,
+    new InboundPipeline(new InMemoryDedupStore(), resolver, handler),
   );
   const post = (rawBody: Buffer, signature: string | null = sign(rawBody)) =>
     controller.receive({

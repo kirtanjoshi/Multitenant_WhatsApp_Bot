@@ -136,4 +136,26 @@ describe('OutboundMessageService', () => {
     await registry.handle(OUTBOUND_SEND_JOB, { outboundId: row.id });
     expect(sender.sendText).toHaveBeenCalledTimes(1);
   });
+
+  it('persists buttons and forwards them to the sender (WHATSAPP-55)', async () => {
+    const { svc, repo, sender, registry } = setup(async () => ({
+      providerMessageId: 'p1',
+    }));
+    const buttons = [[{ text: 'Status', command: '/status' }]];
+    const row = await svc.enqueue({ ...input, idempotencyKey: 'k2', buttons });
+    expect(repo.rows.find((r) => r.id === row.id)?.buttons).toEqual(buttons);
+    await registry.handle(OUTBOUND_SEND_JOB, { outboundId: row.id });
+    expect(sender.sendText).toHaveBeenCalledWith(
+      row.recipientSenderId,
+      row.text,
+      row.idempotencyKey,
+      buttons,
+    );
+  });
+
+  it('persists null when no buttons are given', async () => {
+    const { svc, repo } = setup(async () => ({ providerMessageId: 'p1' }));
+    const row = await svc.enqueue({ ...input, idempotencyKey: 'k3' });
+    expect(repo.rows.find((r) => r.id === row.id)?.buttons).toBeNull();
+  });
 });

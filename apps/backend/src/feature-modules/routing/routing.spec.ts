@@ -72,14 +72,20 @@ function setup(integrationsByUser: Record<string, IntegrationSummary[]> = {}) {
 }
 
 let seq = 0;
-const msg = (text: string, chatId = '111@lid'): InboundMessage => ({
-  provider: 'waha',
+const msg = (
+  text: string,
+  chatId = '111@lid',
+  provider = 'waha',
+): InboundMessage => ({
+  provider,
   providerMessageId: `false_${chatId}_${++seq}`,
   chatId,
   senderId: chatId,
   text,
   timestamp: Date.now(),
 });
+const telegramMsg = (text: string, chatId = 'telegram:42') =>
+  msg(text, chatId, 'telegram');
 
 describe('link flow (unknown senders)', () => {
   it('links on a valid code and replies once via the outbound queue', async () => {
@@ -140,6 +146,17 @@ describe('InboundRouter', () => {
     expect(JSON.stringify(t.auditRepo.rows)).not.toContain('Integrations');
   });
 
+  it('the help reply carries buttons (WHATSAPP-55)', async () => {
+    const t = setup();
+    await t.router.handle(msg('help'), { id: 'u1' });
+    expect(t.outboundRepo.rows[0].buttons).toEqual([
+      [
+        { text: 'Projects', command: '/projects' },
+        { text: 'Status', command: '/status' },
+      ],
+    ]);
+  });
+
   it('reset clears the conversation context', async () => {
     const t = setup();
     await t.router.handle(msg('help'), { id: 'u1' });
@@ -195,6 +212,45 @@ describe('InboundRouter', () => {
     await t.router.handle(msg('please wipe my inbox'), { id: 'u1' });
     expect(t.replies()).toEqual([Replies.notUnderstood]);
     expect(t.outcomes()).toEqual(['refused']);
+  });
+});
+
+describe('cross-platform routing (WHATSAPP-54)', () => {
+  it('routes a Telegram chat through the same pipeline with a telegram-namespaced reply and actor', async () => {
+    const t = setup();
+    await t.router.handle(telegramMsg('help'), { id: 'u1' });
+    expect(t.outboundRepo.rows[0]).toMatchObject({
+      recipientSenderId: 'telegram:42',
+    });
+    expect(t.auditRepo.rows[0]).toMatchObject({ actor: 'telegram_user' });
+  });
+
+  it('still reports whatsapp_user for a WAHA chat', async () => {
+    const t = setup();
+    await t.router.handle(msg('help'), { id: 'u1' });
+    expect(t.auditRepo.rows[0]).toMatchObject({ actor: 'whatsapp_user' });
+  });
+
+  it('keeps the selected integration per chat, not per user', async () => {
+    const t = setup({
+      u1: [
+        { id: 'i-a', friendlyName: 'Alpha', type: 'mcp' },
+        { id: 'i-b', friendlyName: 'Beta', type: 'gmail' },
+      ],
+    });
+    await t.contexts.update('u1', '111@lid', { selectedIntegrationId: 'i-a' });
+    expect(await t.contexts.find('u1', 'telegram:42')).toBeNull();
+
+    await t.contexts.update('u1', 'telegram:42', {
+      selectedIntegrationId: 'i-b',
+    });
+    expect(
+      (await t.contexts.find('u1', 'telegram:42'))?.selectedIntegrationId,
+    ).toBe('i-b');
+    // the WhatsApp chat's own selection is untouched by the Telegram chat's write
+    expect(
+      (await t.contexts.find('u1', '111@lid'))?.selectedIntegrationId,
+    ).toBe('i-a');
   });
 });
 
