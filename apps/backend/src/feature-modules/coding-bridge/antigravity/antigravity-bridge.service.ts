@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -27,6 +26,7 @@ import {
   PreToolUseHookPayload,
   StopHookPayload,
 } from './antigravity.types';
+import { SubmitGuard } from './submit-guard';
 
 export type {
   ApprovalResolutionResult,
@@ -41,6 +41,7 @@ export class AntigravityBridgeService implements OnModuleInit, OnModuleDestroy {
   private readonly jobs = new Map<string, BridgeJob>();
   private readonly transcripts = new Map<string, string>();
   private readonly approvalMgr: AntigravityApprovalService;
+  private readonly submitGuard = new SubmitGuard();
 
   constructor(
     private readonly projects: ProjectRegistryService,
@@ -83,46 +84,43 @@ export class AntigravityBridgeService implements OnModuleInit, OnModuleDestroy {
       input.userId,
       input.projectId,
     );
-    const active = H.findActiveUserJob(
+    const release = this.submitGuard.acquire(
       this.jobs.values(),
       input.userId,
-      project.id,
+      project,
       input.newChat ? null : input.conversationId,
     );
-    if (active) {
-      throw new ConflictException(
-        `A job is already ${active.status} on "${project.name}". Send /stop to cancel it first.`,
-      );
-    }
-
-    const win = await H.requireIdeWindow(this.ide, project.name, workingDir);
-    const job = H.createRunningBridgeJob(input, project, workingDir, prompt);
-    await this.saveJob(job);
-
     try {
-      const sent = await this.ide.sendPrompt(win, prompt, {
-        newChat: input.newChat,
-      });
-      if (!sent.ok)
-        return await this.failJob(job, sent.reason || 'Failed to send prompt');
-    } catch (err) {
-      return await this.failJob(
-        job,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
+      const win = await H.requireIdeWindow(this.ide, project.name, workingDir);
+      const job = H.createRunningBridgeJob(input, project, workingDir, prompt);
+      await this.saveJob(job);
 
-    await this.audit.record({
-      userId: input.userId,
-      actor: 'antigravity_bridge',
-      action: 'bridge.antigravity.submitted',
-      target: `project:${project.id}`,
-      decision: 'allow',
-      outcome: 'running',
-      correlationId: input.correlationId,
-      metadata: { jobId: job.id, newChat: Boolean(input.newChat) },
-    });
-    return job;
+      try {
+        const sent = await this.ide.sendPrompt(win, prompt, {
+          newChat: input.newChat,
+        });
+        if (!sent.ok) throw new Error(sent.reason || 'Failed to send prompt');
+      } catch (err) {
+        return await this.failJob(
+          job,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+
+      await this.audit.record({
+        userId: input.userId,
+        actor: 'antigravity_bridge',
+        action: 'bridge.antigravity.submitted',
+        target: `project:${project.id}`,
+        decision: 'allow',
+        outcome: 'running',
+        correlationId: input.correlationId,
+        metadata: { jobId: job.id, newChat: Boolean(input.newChat) },
+      });
+      return job;
+    } finally {
+      release();
+    }
   }
 
   async handleHookEvent(
@@ -169,24 +167,35 @@ export class AntigravityBridgeService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  hasPendingApproval(userId: string): boolean {
-    return Boolean(this.approvalMgr.findLatestPending(userId));
+  hasPendingApproval(userId: string, chatId: string): boolean {
+    const belongsToChat = H.approvalBelongsToChat(this.jobs, chatId);
+    return Boolean(this.approvalMgr.findLatestPending(userId, belongsToChat));
   }
 
   async resolveApproval(
     userId: string,
+    chatId: string,
     codeArg: string | undefined,
     decision: 'allow' | 'deny',
   ): Promise<H.ApprovalResolutionResult> {
-    const approval = await this.approvalMgr.findForResolution(userId, codeArg);
+    const approval = await this.approvalMgr.findForResolution(
+      userId,
+      codeArg,
+      H.approvalBelongsToChat(this.jobs, chatId),
+    );
+    const onConsumed = async (jobId: string) => {
+      const job = this.jobs.get(jobId);
+      if (job) await this.setJobApprovalState(job, 'running');
+    };
     if (approval) {
-      return this.approvalMgr.consume(approval, decision, async (jobId) => {
-        const job = this.jobs.get(jobId);
-        if (job) await this.setJobApprovalState(job, 'running');
-      });
+      return this.approvalMgr.consume(approval, decision, chatId, onConsumed);
     }
     if (codeArg) throw new NotFoundException('Pending approval not found');
     const active = H.findActiveUserJob(this.jobs.values(), userId);
+    if (active && active.replyChatId && active.replyChatId !== chatId) {
+      // the open IDE prompt belongs to a different chat's job; never click it from here
+      throw new NotFoundException('No pending approval for this chat.');
+    }
     return this.approvalMgr.answerIdePromptFallback(
       this.ide,
       await this.listProjectsWithWindows(userId),
@@ -229,7 +238,11 @@ export class AntigravityBridgeService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async getStatus(userId: string, projectId?: string) {
+  async getStatus(
+    userId: string,
+    projectId: string | undefined,
+    chatId: string,
+  ) {
     const project = projectId
       ? this.projects.getForUser(userId, projectId)
       : null;
@@ -239,10 +252,11 @@ export class AntigravityBridgeService implements OnModuleInit, OnModuleDestroy {
       this.ide,
       project?.rootPath ?? activeJob?.workingDir,
     );
+    const isMine = H.approvalBelongsToChat(this.jobs, chatId);
     return {
       project,
       activeJob,
-      pendingApproval: this.approvalMgr.findLatestPending(userId),
+      pendingApproval: this.approvalMgr.findLatestPending(userId, isMine),
       ide: win ? await this.ide.getStatus(win).catch(() => null) : null,
     };
   }

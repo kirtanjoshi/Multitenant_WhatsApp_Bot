@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { AuditService } from '../../automation/audit/audit.service';
 import { OutboundMessageService } from '../../automation/outbound/outbound-message.service';
+import { platformOf } from '../../routing/routing.types';
 import { BridgeApproval } from '../entities/bridge-approval.entity';
 import {
   APPROVAL_WAIT_TTL_MS,
@@ -105,6 +106,12 @@ export class AntigravityApprovalService
           '',
           `Reply *yes* (or 👍) to allow, or *no* (or 👎) to deny. (Ref: ${code}, ${secs}s)`,
         ].join('\n'),
+        buttons: [
+          [
+            { text: '✅ Allow', command: `/allow ${code}` },
+            { text: '🛑 Reject', command: `/reject ${code}` },
+          ],
+        ],
       });
     }
     return this.awaitDecision(approval, ttlMs, onStateChange);
@@ -113,8 +120,9 @@ export class AntigravityApprovalService
   async findForResolution(
     userId: string,
     codeArg?: string,
+    belongsToChat?: (approval: BridgeApproval) => boolean,
   ): Promise<BridgeApproval | null> {
-    if (!codeArg) return this.findLatestPending(userId);
+    if (!codeArg) return this.findLatestPending(userId, belongsToChat);
     const code = codeArg.trim().toUpperCase();
     const approval =
       this.approvals.get(code) ??
@@ -122,7 +130,13 @@ export class AntigravityApprovalService
         ? ((await this.approvalRepo.findOneBy({ code })) ?? undefined)
         : undefined);
     if (approval) this.approvals.set(approval.code, approval);
-    if (!approval || approval.userId !== userId) {
+    if (
+      !approval ||
+      approval.userId !== userId ||
+      (belongsToChat && !belongsToChat(approval))
+    ) {
+      // same error whether the approval is missing, owned by someone else, or belongs to a
+      // different chat: nothing about another chat's pending approval leaks to this one
       throw new NotFoundException('Pending approval not found');
     }
     if (approval.status !== 'pending') {
@@ -138,7 +152,10 @@ export class AntigravityApprovalService
     return approval;
   }
 
-  findLatestPending(userId: string): BridgeApproval | null {
+  findLatestPending(
+    userId: string,
+    belongsToChat?: (approval: BridgeApproval) => boolean,
+  ): BridgeApproval | null {
     const now = Date.now();
     let latest: BridgeApproval | null = null;
     for (const item of this.approvals.values()) {
@@ -148,6 +165,7 @@ export class AntigravityApprovalService
         void this.save(item);
         continue;
       }
+      if (belongsToChat && !belongsToChat(item)) continue;
       if (!latest || item.createdAt > latest.createdAt) latest = item;
     }
     return latest;
@@ -156,6 +174,7 @@ export class AntigravityApprovalService
   async consume(
     approval: BridgeApproval,
     decision: 'allow' | 'deny',
+    chatId: string,
     onConsumed?: (jobId: string) => Promise<void>,
   ): Promise<ApprovalResolutionResult> {
     approval.status = decision === 'allow' ? 'allowed' : 'denied';
@@ -169,12 +188,12 @@ export class AntigravityApprovalService
       entry.resolve(
         decision === 'allow'
           ? { decision: 'allow' }
-          : { decision: 'deny', reason: 'Denied via WhatsApp.' },
+          : { decision: 'deny', reason: 'Denied remotely.' },
       );
     }
     await this.audit.record({
       userId: approval.userId,
-      actor: 'whatsapp_user',
+      actor: `${platformOf(chatId)}_user`,
       action: 'bridge.approval.resolved',
       target: `job:${approval.jobId}`,
       decision,
@@ -253,7 +272,7 @@ export class AntigravityApprovalService
         })().finally(() =>
           resolve({
             decision: 'ask',
-            reason: 'Timed out waiting for WhatsApp approval; confirm in IDE.',
+            reason: 'Timed out waiting for remote approval; confirm in IDE.',
           }),
         );
       }, ttlMs);

@@ -11,9 +11,9 @@ import {
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService } from '../automation/audit/audit.service';
 import {
-  MESSAGING_ADAPTER,
-  MessagingAdapter,
-} from '../messaging/messaging.types';
+  MESSAGE_SENDER,
+  MessageSender,
+} from '../automation/outbound/message-sender';
 import { ApprovalService } from '../productivity/approval.service';
 import {
   CodingRunner,
@@ -79,8 +79,8 @@ export class BridgeHubService {
     private readonly approvals: ApprovalService,
     private readonly audit: AuditService,
     @Optional()
-    @Inject(MESSAGING_ADAPTER)
-    private readonly messaging?: MessagingAdapter,
+    @Inject(MESSAGE_SENDER)
+    private readonly sender?: MessageSender,
   ) {}
 
   mintWorkerToken(
@@ -262,7 +262,7 @@ export class BridgeHubService {
       job.status = update.status;
       job.finishedAt = new Date().toISOString();
       if (worker.activeJobId === job.id) worker.activeJobId = null;
-      if (job.replyChatId && this.messaging) {
+      if (job.replyChatId && this.sender) {
         const icon =
           update.status === 'completed'
             ? '✅'
@@ -270,10 +270,14 @@ export class BridgeHubService {
               ? '🛑'
               : '❌';
         const msg = `${icon} *${job.projectName}* (${job.runner}) — ${update.status}\n\n${job.summary || 'Finished.'}`;
-        void this.messaging
-          .sendText(job.replyChatId, msg.slice(0, 3500))
+        void this.sender
+          .sendText(
+            job.replyChatId,
+            msg.slice(0, 3500),
+            `bridge-result:${job.id}`,
+          )
           .catch((e) =>
-            this.logger.warn(`Could not push job result to WhatsApp: ${e.message}`),
+            this.logger.warn(`Could not push job result: ${e.message}`),
           );
       }
     }

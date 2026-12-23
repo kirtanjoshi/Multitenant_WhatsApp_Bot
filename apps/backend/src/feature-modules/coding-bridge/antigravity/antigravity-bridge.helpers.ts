@@ -266,6 +266,14 @@ export function findActiveUserJob(
   return undefined;
 }
 
+/** An approval belongs to the chat that started its job; a missing job or chat never matches. */
+export function approvalBelongsToChat(
+  jobs: Map<string, BridgeJob>,
+  chatId: string,
+): (approval: { jobId: string }) => boolean {
+  return (approval) => jobs.get(approval.jobId)?.replyChatId === chatId;
+}
+
 export async function requireIdeWindow(
   ide: AntigravityIdeAdapter,
   projectName: string,

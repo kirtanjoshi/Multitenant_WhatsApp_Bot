@@ -1,6 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { ReplyButtons } from '../../automation/outbound/message-sender';
 import { InboundMessage } from '../../messaging/messaging.types';
 import type { AntigravityCommand } from '../../routing/commands';
+import {
+  afterProjectSelectedButtons,
+  afterPromptSubmittedButtons,
+  chatButtons,
+  projectButtons,
+  projectsListReply,
+  statusButtons,
+  statusReplyText,
+} from './antigravity-replies';
 import {
   AntigravityBridgeService,
   ProjectWindowStatus,
@@ -14,6 +24,7 @@ export interface AntigravitySelection {
 export interface AntigravityCommandResult {
   reply: string;
   outcome: string;
+  buttons?: ReplyButtons;
   contextChange?: {
     selectedProjectId?: string | null;
     selectedConversationId?: string | null;
@@ -65,13 +76,27 @@ export class AntigravityCommandHandler {
             command.prompt,
           );
         case 'ag_status':
-          return await this.status(userId, selection.selectedProjectId);
+          return await this.status(
+            userId,
+            message.chatId,
+            selection.selectedProjectId,
+          );
         case 'ag_stop':
           return await this.stop(userId, selection.selectedProjectId);
         case 'ag_allow':
-          return await this.resolveApproval(userId, command.code, 'allow');
+          return await this.resolveApproval(
+            userId,
+            message.chatId,
+            command.code,
+            'allow',
+          );
         case 'ag_deny':
-          return await this.resolveApproval(userId, command.code, 'deny');
+          return await this.resolveApproval(
+            userId,
+            message.chatId,
+            command.code,
+            'deny',
+          );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Command failed.';
@@ -81,6 +106,7 @@ export class AntigravityCommandHandler {
 
   async tryQuickApproval(
     userId: string,
+    chatId: string,
     text: string,
   ): Promise<AntigravityCommandResult | null> {
     const norm = text.trim().toLowerCase();
@@ -98,8 +124,13 @@ export class AntigravityCommandHandler {
       norm === 'reject' ||
       norm === '👎';
     if (!isAllow && !isDeny) return null;
-    if (!this.bridge.hasPendingApproval(userId)) return null;
-    return this.resolveApproval(userId, undefined, isAllow ? 'allow' : 'deny');
+    if (!this.bridge.hasPendingApproval(userId, chatId)) return null;
+    return this.resolveApproval(
+      userId,
+      chatId,
+      undefined,
+      isAllow ? 'allow' : 'deny',
+    );
   }
 
   async handlePrompt(
@@ -127,6 +158,7 @@ export class AntigravityCommandHandler {
       return {
         reply: `🚀 Sent to *${job.projectName}* (job *${job.id.slice(0, 8)}*). I'll reply here when it finishes.`,
         outcome: 'submitted',
+        buttons: afterPromptSubmittedButtons,
       };
     } catch (err) {
       if (
@@ -160,16 +192,10 @@ export class AntigravityCommandHandler {
         outcome: 'empty',
       };
     }
-    const lines = items.map((item) => {
-      const state = item.online ? '🟢 online' : '⚪ offline';
-      const selected =
-        item.project.id === selectedProjectId ? ' [selected]' : '';
-      const jobTag = item.activeJob ? ` (${item.activeJob.status})` : '';
-      return `- *${item.project.name}* (${state})${selected}${jobTag}`;
-    });
     return {
-      reply: `Projects:\n${lines.join('\n')}\n\nUse /project <name> to select one.`,
+      reply: projectsListReply(items, selectedProjectId),
       outcome: 'replied',
+      buttons: projectButtons(items, selectedProjectId),
     };
   }
 
@@ -199,6 +225,7 @@ export class AntigravityCommandHandler {
     return {
       reply: `Selected *${match.project.name}* (${status}). Send any message to prompt it, or /chats to list chats.`,
       outcome: 'selected_project',
+      buttons: afterProjectSelectedButtons,
       contextChange: {
         selectedProjectId: match.project.id,
         selectedConversationId: null,
@@ -226,6 +253,7 @@ export class AntigravityCommandHandler {
     return {
       reply: `IDE chats:\n${lines.join('\n')}\n\nUse /chat <number or title> to switch.`,
       outcome: 'replied',
+      buttons: chatButtons(chats),
     };
   }
 
@@ -288,37 +316,26 @@ export class AntigravityCommandHandler {
     return {
       reply: `🚀 Started new chat on *${job.projectName}* (job *${job.id.slice(0, 8)}*). I'll reply here when it finishes.`,
       outcome: 'submitted',
+      buttons: afterPromptSubmittedButtons,
       contextChange: { selectedConversationId: null },
     };
   }
 
   private async status(
     userId: string,
+    chatId: string,
     projectId: string | null,
   ): Promise<AntigravityCommandResult> {
-    const s = await this.bridge.getStatus(userId, projectId ?? undefined);
-    const parts: string[] = [
-      `Project: *${s.project?.name ?? 'none'}*`,
-      s.ide
-        ? `IDE: ${s.ide.online ? 'online' : 'offline'}${s.ide.isGenerating ? ' (generating)' : ''}${s.ide.backgroundStatus ? ` — ${s.ide.backgroundStatus}` : ''}`
-        : 'IDE: offline / no window matched',
-    ];
-    if (s.activeJob) {
-      parts.push(
-        `Active job: *${s.activeJob.id.slice(0, 8)}* (${s.activeJob.status})`,
-      );
-    }
-    if (s.pendingApproval) {
-      parts.push(
-        `Pending approval *${s.pendingApproval.code}* (${s.pendingApproval.toolName}): /allow ${s.pendingApproval.code} or /deny ${s.pendingApproval.code}`,
-      );
-    }
-    if (s.ide && s.ide.pendingPrompts.length > 0) {
-      parts.push(
-        `IDE prompt open (${s.ide.pendingPrompts.length}): reply /allow or /deny`,
-      );
-    }
-    return { reply: parts.join('\n'), outcome: 'replied' };
+    const s = await this.bridge.getStatus(
+      userId,
+      projectId ?? undefined,
+      chatId,
+    );
+    return {
+      reply: statusReplyText(s),
+      outcome: 'replied',
+      buttons: statusButtons(s.pendingApproval, s.activeJob),
+    };
   }
 
   private async stop(
@@ -346,10 +363,16 @@ export class AntigravityCommandHandler {
 
   private async resolveApproval(
     userId: string,
+    chatId: string,
     code: string | undefined,
     decision: 'allow' | 'deny',
   ): Promise<AntigravityCommandResult> {
-    const res = await this.bridge.resolveApproval(userId, code, decision);
+    const res = await this.bridge.resolveApproval(
+      userId,
+      chatId,
+      code,
+      decision,
+    );
     const icon = decision === 'allow' ? '✅' : '🛑';
     const verb = decision === 'allow' ? 'Allowed' : 'Denied';
     const detail =

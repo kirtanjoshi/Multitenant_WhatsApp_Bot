@@ -9,13 +9,7 @@ import {
 import type { Request } from 'express';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { JobHandlerRegistry, JobQueue } from '../../../common/queue/job-queue';
 import { ZenithClient } from '../../../integrations/zenith/zenith.client';
-import { AuditEvent } from '../../automation/audit/audit-event.entity';
-import { AuditService } from '../../automation/audit/audit.service';
-import { OutboundMessage } from '../../automation/outbound/outbound-message.entity';
-import { OutboundMessageService } from '../../automation/outbound/outbound-message.service';
-import { fakeRepository } from '../../automation/testing/fake-repository';
 import { FakeRepository } from '../../identity/fake-repository';
 import { IdentityService } from '../../identity/identity.service';
 import { InboundMessage } from '../../messaging/messaging.types';
@@ -25,72 +19,13 @@ import { ConversationContextService } from '../../routing/conversation-context.s
 import { InboundRouter } from '../../routing/inbound-router.service';
 import { IntentInterpreter } from '../../routing/intent-interpreter';
 import { LinkFlowService } from '../../routing/link-flow.service';
-import { ProjectRegistryService } from '../project-registry.service';
-import { AntigravityBridgeService } from './antigravity-bridge.service';
+import {
+  createHarness,
+  SAMPLE_WIN,
+  WIN_PATH,
+} from './antigravity-bridge.test-harness';
 import { AntigravityCommandHandler } from './antigravity-command.handler';
 import { AntigravityHooksController } from './antigravity-hooks.controller';
-import { AntigravityIdeAdapter } from './antigravity-ide.adapter';
-import { AntigravityWindow } from './antigravity.types';
-import { CdpClient, normalizePathForMatch, uriToLocalPath } from './cdp-client';
-
-const WIN_PATH = path.resolve('/workspace/whatsapp-bot');
-const SAMPLE_WIN: AntigravityWindow = {
-  id: 'w1',
-  port: 9222,
-  wsUrl: 'ws://127.0.0.1:9222/devtools/page/w1',
-  pageUrl: 'http://localhost/?extensionView=true',
-  title: 'Whatsapp Bot',
-  workspacePath: WIN_PATH,
-  isExtensionView: true,
-};
-
-function createHarness() {
-  const projects = new ProjectRegistryService();
-  const outboundRepo = fakeRepository<OutboundMessage>('idempotencyKey');
-  const queue = { add: jest.fn(async () => undefined) } as unknown as JobQueue;
-  const outbound = new OutboundMessageService(
-    outboundRepo,
-    queue,
-    new JobHandlerRegistry(),
-    { sendText: jest.fn() },
-  );
-  const audit = new AuditService(fakeRepository<AuditEvent>());
-  const ide = {
-    listWindows: jest.fn(async () => [SAMPLE_WIN]),
-    resolveWindow: jest.fn(async () => ({
-      ok: true as const,
-      window: SAMPLE_WIN,
-    })),
-    sendPrompt: jest.fn(async () => ({ ok: true })),
-    listConversations: jest.fn(async () => [
-      { index: 1, title: 'Fix tests', active: true },
-    ]),
-    switchConversation: jest.fn(async () => ({ ok: true, title: 'Fix tests' })),
-    getStatus: jest.fn(async () => ({
-      online: true,
-      windowTitle: 'Whatsapp Bot',
-      isGenerating: false,
-      hasActiveBackgroundTasks: false,
-      backgroundStatus: null,
-      pendingPrompts: [],
-    })),
-    stopGeneration: jest.fn(async () => ({
-      ok: true,
-      outcome: 'stopped' as const,
-    })),
-    answerVisiblePrompt: jest.fn(async () => ({
-      ok: true,
-      clickedText: 'Allow once',
-    })),
-    readLatestReply: jest.fn(async () => 'All tests are passing.'),
-  } as unknown as jest.Mocked<AntigravityIdeAdapter>;
-  const bridge = new AntigravityBridgeService(projects, ide, outbound, audit);
-  const reg = () =>
-    projects.register({ userId: 'u1', name: 'bot', rootPath: WIN_PATH });
-  const send = (prompt: string, projectId: string) =>
-    bridge.submitPrompt({ userId: 'u1', chatId: '111@lid', projectId, prompt });
-  return { bridge, projects, ide, outbound, outboundRepo, audit, reg, send };
-}
 
 function createRouterHarness(h: ReturnType<typeof createHarness>) {
   const contexts = new ConversationContextService(
@@ -124,68 +59,6 @@ function createRouterHarness(h: ReturnType<typeof createHarness>) {
   });
   return { router, contexts, zenith, msg };
 }
-
-describe('CdpClient & path helpers', () => {
-  const originalFetch = global.fetch;
-  afterEach(() => {
-    global.fetch = originalFetch;
-  });
-
-  it('decodes Windows and POSIX file URIs and normalizes paths', () => {
-    expect(uriToLocalPath('file:///e%3A/Coding/NextInTech/Bot')).toBe(
-      'e:\\Coding\\NextInTech\\Bot',
-    );
-    expect(uriToLocalPath('file:///workspace/bot')).toBe('/workspace/bot');
-    expect(uriToLocalPath('https://example.com')).toBeNull();
-    expect(normalizePathForMatch('E:\\Coding\\Bot\\')).toBe('e:/coding/bot');
-  });
-
-  it('discovers OOPIF extensionView windows, skips non-app targets, and resolves projects', async () => {
-    const t = (
-      id: string,
-      type: string,
-      url: string,
-      title = 'Antigravity',
-    ) => ({
-      id,
-      type,
-      title,
-      url,
-      webSocketDebuggerUrl: `ws://127.0.0.1:9222/devtools/page/${id}`,
-    });
-    const extUrl =
-      'http://localhost/chat?extensionView=true&workspaceUri=file%3A%2F%2F%2Fe%253A%2FCoding%2FNextInTech%2FBot';
-    global.fetch = jest.fn(async () => ({
-      ok: true,
-      json: async () => [
-        t('sw', 'service_worker', 'http://localhost/sw.js'),
-        t('wb', 'page', 'vscode-file://vscode-app/workbench.html', 'Bot - AG'),
-        t('ext', 'page', extUrl),
-      ],
-    })) as unknown as typeof fetch;
-    const cdp = new CdpClient();
-    const windows = await cdp.discoverWindows([9222]);
-    expect(windows).toHaveLength(1);
-    expect(windows[0].id).toBe('ext');
-    expect(windows[0].workspacePath).toBe('e:\\Coding\\NextInTech\\Bot');
-    expect(
-      (await cdp.resolveWindowForProject('E:\\Coding\\NextInTech\\Bot', [9222]))
-        .ok,
-    ).toBe(true);
-    expect(
-      await cdp.resolveWindowForProject('E:\\Other\\Repo', [9222]),
-    ).toEqual({ ok: false, reason: 'window_not_found', windows });
-  });
-
-  it('reports ide_offline when no CDP ports respond', async () => {
-    global.fetch = jest.fn(async () => {
-      throw new Error('ECONNREFUSED');
-    }) as unknown as typeof fetch;
-    expect(
-      await new CdpClient().resolveWindowForProject('/workspace/bot', [9222]),
-    ).toEqual({ ok: false, reason: 'ide_offline', windows: [] });
-  });
-});
 
 describe('AntigravityBridgeService', () => {
   it('submits prompts, blocks concurrent jobs, binds hooks, and replies once on Stop', async () => {
@@ -286,15 +159,15 @@ describe('AntigravityBridgeService', () => {
     expect(job.status).toBe('awaiting_approval');
 
     await expect(
-      h.bridge.resolveApproval('other', code, 'allow'),
+      h.bridge.resolveApproval('other', '111@lid', code, 'allow'),
     ).rejects.toThrow(NotFoundException);
-    expect((await h.bridge.resolveApproval('u1', code, 'allow')).code).toBe(
-      code,
-    );
+    expect(
+      (await h.bridge.resolveApproval('u1', '111@lid', code, 'allow')).code,
+    ).toBe(code);
     await expect(waitPromise).resolves.toEqual({ decision: 'allow' });
-    await expect(h.bridge.resolveApproval('u1', code, 'allow')).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      h.bridge.resolveApproval('u1', '111@lid', code, 'allow'),
+    ).rejects.toThrow(ForbiddenException);
 
     const timedOut = await h.bridge.handlePreToolUseWait(
       {
@@ -305,9 +178,57 @@ describe('AntigravityBridgeService', () => {
     );
     expect(timedOut).toEqual({
       decision: 'ask',
-      reason: 'Timed out waiting for WhatsApp approval; confirm in IDE.',
+      reason: 'Timed out waiting for remote approval; confirm in IDE.',
     });
     expect(job.status).toBe('running');
+  });
+
+  it('binds an approval to the chat that started its job (WHATSAPP-56)', async () => {
+    const h = createHarness();
+    const job = await h.send('Deploy', h.reg().id);
+
+    const waitPromise = h.bridge.handlePreToolUseWait({
+      cwd: WIN_PATH,
+      toolCall: { name: 'run_command', args: { CommandLine: 'echo hi' } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const promptMsg = h.outboundRepo.rows[0].text;
+    const code = /Ref:\s*(A[0-9A-F]{5})/.exec(promptMsg)![1];
+
+    expect(h.bridge.hasPendingApproval('u1', 'telegram:42')).toBe(false);
+    expect(h.bridge.hasPendingApproval('u1', '111@lid')).toBe(true);
+
+    await expect(
+      h.bridge.resolveApproval('u1', 'telegram:42', code, 'allow'),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      h.bridge.resolveApproval('u1', 'telegram:42', undefined, 'allow'),
+    ).rejects.toThrow(NotFoundException);
+    expect(h.ide.answerVisiblePrompt).not.toHaveBeenCalled();
+
+    const otherChatStatus = await h.bridge.getStatus(
+      'u1',
+      undefined,
+      'telegram:42',
+    );
+    expect(otherChatStatus.pendingApproval).toBeNull();
+    const ownChatStatus = await h.bridge.getStatus('u1', undefined, '111@lid');
+    expect(ownChatStatus.pendingApproval?.code).toBe(code);
+
+    const resolved = await h.bridge.resolveApproval(
+      'u1',
+      '111@lid',
+      code,
+      'allow',
+    );
+    expect(resolved.code).toBe(code);
+    await expect(waitPromise).resolves.toEqual({ decision: 'allow' });
+    expect(job.status).toBe('running');
+
+    const resolvedEvent = h.auditRepo.rows.find(
+      (e) => e.action === 'bridge.approval.resolved',
+    );
+    expect(resolvedEvent?.actor).toBe('whatsapp_user');
   });
 });
 
@@ -340,6 +261,31 @@ describe('AntigravityHooksController', () => {
   });
 });
 
+describe('Approval request buttons (WHATSAPP-55)', () => {
+  it('enqueues Allow/Reject buttons containing the approval code', async () => {
+    const h = createHarness();
+    const proj = h.reg();
+    await h.send('Deploy', proj.id);
+
+    const waitPromise = h.bridge.handlePreToolUseWait({
+      cwd: WIN_PATH,
+      toolCall: { name: 'run_command', args: { CommandLine: 'echo hi' } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const row = h.outboundRepo.rows[0];
+    const code = /Ref:\s*(A[0-9A-F]{5})/.exec(row.text)![1];
+
+    expect(row.buttons).toEqual([
+      [
+        { text: '✅ Allow', command: `/allow ${code}` },
+        { text: '🛑 Reject', command: `/reject ${code}` },
+      ],
+    ]);
+    await h.bridge.resolveApproval('u1', '111@lid', code, 'allow');
+    await waitPromise;
+  });
+});
+
 describe('InboundRouter + AntigravityCommandHandler', () => {
   it('routes slash commands and project-selected free text without calling Zenith', async () => {
     const h = createHarness();
@@ -363,6 +309,10 @@ describe('InboundRouter + AntigravityCommandHandler', () => {
     expect((await contexts.find('u1', '111@lid'))?.selectedProjectId).toBe(
       proj.id,
     );
+    // the /projects reply (WHATSAPP-55) carries a per-project /project <name> button
+    expect(h.outboundRepo.rows[0].buttons).toEqual([
+      [{ text: 'bot', command: '/project bot' }],
+    ]);
   });
 
   it('binds UUID hooks after /chat <title> selection and delivers Stop reply', async () => {

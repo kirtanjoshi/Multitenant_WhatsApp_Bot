@@ -140,5 +140,67 @@ describe('CodingBridge (Sprint 4 / M3)', () => {
       expect(summary.runningJobs).toHaveLength(0);
       expect(summary.recentJobs[0].status).toBe('cancelled');
     });
+
+    it('pushes the job result through the platform-aware sender (WHATSAPP-54)', async () => {
+      const registry = new ProjectRegistryService();
+      const approvals = new ApprovalService(auditMock);
+      const sender = { sendText: jest.fn(async () => undefined) };
+      const hub = new BridgeHubService(registry, approvals, auditMock, sender);
+
+      const root = path.resolve('/workspace/app');
+      const proj = registry.register({
+        userId: 'alice',
+        name: 'app',
+        rootPath: root,
+        runner: 'claude',
+      });
+
+      const { workerToken } = hub.mintWorkerToken('alice', 'kirti-laptop');
+      const worker = hub.authenticateWorker(workerToken);
+
+      const payload = {
+        projectId: proj.id,
+        workingDir: root,
+        prompt: 'Fix tests',
+        chatId: 'telegram:42',
+      };
+      const approval = await approvals.create({
+        userId: 'alice',
+        correlationId: 'c1',
+        integrationId: proj.id,
+        action: 'bridge.run_job',
+        preview: 'Run Claude on app',
+        payload,
+      });
+      const { executionToken } = await approvals.consume({
+        userId: 'alice',
+        correlationId: 'c2',
+        code: approval.code,
+        payload,
+      });
+
+      const job = await hub.enqueueJob({
+        userId: 'alice',
+        correlationId: 'c3',
+        projectId: proj.id,
+        prompt: 'Fix tests',
+        replyChatId: 'telegram:42',
+        executionToken,
+      });
+      hub.claimNextJob(worker);
+
+      hub.updateJobFromWorker(worker, job.id, {
+        status: 'completed',
+        summary: 'All green',
+      });
+      await Promise.resolve();
+
+      expect(sender.sendText).toHaveBeenCalledTimes(1);
+      expect(sender.sendText).toHaveBeenCalledWith(
+        'telegram:42',
+        expect.stringContaining('completed'),
+        `bridge-result:${job.id}`,
+      );
+    });
   });
 });
